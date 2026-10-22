@@ -30,6 +30,7 @@ class icon_button extends HTMLElement {
         <vec-icon src="${src}"></vec-icon>
         <span>${text}</span>
         `
+        this.style.cursor = 'pointer';
         this.style.display = 'flex';
         this.style.flexDirection = 'row';
         this.style.alignItems = 'center';
