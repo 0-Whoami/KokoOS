@@ -14,6 +14,7 @@ class icons extends HTMLElement {
                 svgElement.style.display = 'block';
                 svgElement.style.height = '100%';
                 svgElement.style.width = 'auto';
+                svgElement.style.fill = 'currentColor';
             }
         } catch (error) {
             console.error('Failed to load SVG:', src, error);

@@ -1,0 +1,9 @@
+build/
+compile_commands.json
+*.o
+*.a
+*.elf
+*.bin
+*.out
+__pycache__/
+*.py[cod]

@@ -1,0 +1,41 @@
+# Coding Guidelines
+
+## Structure
+
+- Write code in flow-of-execution order: definitions appear before use.
+- No prototype or forward declarations for internal functions.
+- Keep reading top-down; avoid jumping between distant parts of a file.
+
+## Economy
+
+- Less code, fewer variables. No duplicated code; extract a function or constant instead.
+- Prefer compile-time values (constexpr, const, macros, enums) over runtime variables.
+- Inline only when profiling or performance demands it.
+
+## Abstraction
+
+- Use functions, modules, and encapsulation only when they cost nothing at runtime.
+- Verify the compiler removes the abstraction (check the output or assembly when it matters).
+
+## Optimization
+
+- Optimization is a priority. Choose efficient algorithms and data layouts first.
+- Before writing, consider whether a faster or simpler approach exists, and say so briefly.
+- Use compile-time selection whenever it removes runtime branches or variables: `#if`, `#ifdef`, `#elif`, `constexpr`, `if constexpr`, `static_assert`, `_Static_assert`, and templates.
+- Resolve configuration, sizes, and feature flags at compile time instead of checking them at runtime.
+
+## Naming
+
+- Short, self-explanatory names. Avoid abbreviations that need a comment to decode.
+- Use generic, domain-standard names without project or brand prefixes (e.g., `INIT_FS`, `MAX_TASKS`, `app_entry_t`, not `KOKO_INIT_FS` or `koko_app_entry_t`).
+
+## Style
+
+- Visually clean, consistently formatted code with clear spacing and alignment.
+- Document only where needed, in a professional tone (concise doc comments for public interfaces, non-obvious logic).
+
+## Responses
+
+- Be concise. Give code and only the explanation that's needed.
+- Confirm your understanding of the context before writing code when requirements are unclear.
+- Revisit earlier decisions when new information appears.

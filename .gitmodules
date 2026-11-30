@@ -1,3 +1,6 @@
 [submodule "kernel"]
 	path = kernel
 	url = https://github.com/0-Whoami/KokoOS_kernel.git
+[submodule "apps/wisp"]
+	path = apps/wisp
+	url = https://github.com/0-Whoami/wisp.git

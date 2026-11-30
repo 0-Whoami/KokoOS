@@ -1,0 +1,193 @@
+TARGET        ?= host
+WITH_TEMPLATE ?= 0
+
+ifeq ($(ARCH),arm)
+TARGET := armv7em_qemu
+endif
+
+BUILD_DIR   := build/$(TARGET)
+CFG_INC_DIR := $(BUILD_DIR)/config_include
+OBJ_DIR     := $(BUILD_DIR)/obj
+INC_FLAGS   := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/usr/include
+KRN_FLAGS   := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include
+
+include boards/$(TARGET)/config.mk
+
+CONFIG_KEYS := \
+	TARGET_HOST TARGET_ARMV7EM TICK_HZ MAX_TASKS MAX_PRIORITIES MAX_FILES \
+	DEFAULT_STACK_SIZE SCHED_ROUND_ROBIN MUTEX_PRIORITY_INHERIT \
+	ENABLE_APP_HOOKS ENABLE_SLEEP_HOOKS ENABLE_EVENTS \
+	HAS_FPU HAS_DMA HAS_DSP HAS_CRC
+
+define CONFIG_CONTENT
+#ifndef CONFIG_H
+#define CONFIG_H
+
+/* Auto-generated compile-time constants. Do not edit by hand. */
+$(foreach k,$(CONFIG_KEYS),#define $(k) $($(k))
+)
+#endif /* CONFIG_H */
+endef
+
+# --- Sources ---
+ARCH_SRCS   := $(wildcard kernel/arch/$(CPU_ARCH)/*.c kernel/arch/$(CPU_ARCH)/*.S kernel/arch/$(CPU_ARCH)/*.s)
+KERNEL_SRCS := $(ARCH_SRCS) $(wildcard kernel/src/*.c)
+OS_DIRS     := lib/libc fs drivers
+OS_SRCS     := $(wildcard boards/$(TARGET)/startup.c) \
+               $(foreach d,$(OS_DIRS),$(shell find $(d) -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.S' \)))
+INIT_SRC    := init/main.c
+
+KERNEL_OBJS := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(KERNEL_SRCS)))
+OS_OBJS     := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(OS_SRCS)))
+INIT_OBJ    := $(OBJ_DIR)/init/main.o
+
+HAL_SRCS   := $(if $(filter host,$(CPU_ARCH)),$(ARCH_SRCS) $(filter %_host.c,$(OS_SRCS)),)
+HAL_OBJS   := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(HAL_SRCS)))
+STD_C_SRCS := $(filter-out $(HAL_SRCS),$(filter %.c,$(KERNEL_SRCS) $(OS_SRCS) $(INIT_SRC)))
+STD_C_OBJS := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(STD_C_SRCS)))
+CPP_SRCS   := $(filter %.cpp,$(OS_SRCS))
+CPP_OBJS   := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(CPP_SRCS)))
+ASM_SRCS   := $(filter %.S,$(KERNEL_SRCS) $(OS_SRCS))
+ASM_OBJS   := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(ASM_SRCS)))
+
+KERNEL_LIB := $(BUILD_DIR)/libkernel.a
+OS_LIB     := $(BUILD_DIR)/libos.a
+TEST_BIN   := $(BUILD_DIR)/test_kernel
+
+# --- App discovery ---
+ALL_APP_DIRS := $(patsubst apps/%/,%,$(dir $(wildcard apps/*/)))
+ifeq ($(WITH_TEMPLATE),1)
+APP_NAMES := $(ALL_APP_DIRS)
+else
+APP_NAMES := $(filter-out template,$(ALL_APP_DIRS))
+endif
+ifdef APPS
+APP_NAMES := $(APPS)
+endif
+
+BUILD_APPS   := $(foreach a,$(APP_NAMES),$(if $(wildcard apps/$(a)/Makefile apps/$(a)/build.sh apps/$(a)/build.py),$(a),))
+SKIPPED_APPS := $(filter-out $(BUILD_APPS),$(APP_NAMES))
+APP_ARCHIVES := $(foreach a,$(BUILD_APPS),$(BUILD_DIR)/apps/$(a)/libapp_$(a).a)
+
+DEPS := $(KERNEL_OBJS:.o=.d) $(OS_OBJS:.o=.d) $(INIT_OBJ:.o=.d)
+
+define CC_ENTRY
+{"directory":"$(CURDIR)","command":"$(1) $(2) -c $(CURDIR)/$(3) -o $(CURDIR)/$(4)","file":"$(CURDIR)/$(3)"}
+endef
+
+COMMA := ,
+TEMPLATE_C_SRCS := $(shell find apps/template/src -type f -name '*.c' 2>/dev/null)
+
+.PHONY: all test run sync-sdk clean
+
+all: $(OUT_BIN) compile_commands.json
+
+compile_commands.json: boards/$(TARGET)/config.mk Makefile FORCE
+	$(file >$@.tmp,[)
+	$(file >>$@.tmp,$(call CC_ENTRY,$(CC),$(CFLAGS) $(INC_FLAGS),$(INIT_SRC),$(INIT_OBJ)))
+	$(foreach s,$(HAL_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(HAL_CFLAGS) -I$(CURDIR)/$(CFG_INC_DIR),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
+	$(foreach s,$(filter kernel/%,$(STD_C_SRCS)),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(KRN_FLAGS),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
+	$(foreach s,$(filter-out $(INIT_SRC) kernel/%,$(STD_C_SRCS)),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(INC_FLAGS),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
+	$(foreach s,$(CPP_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CXX),$(CXXFLAGS) $(INC_FLAGS),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
+	$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(KRN_FLAGS),kernel/tests/test_kernel.c,$(OBJ_DIR)/kernel/tests/test_kernel.o))
+	$(foreach s,$(TEMPLATE_C_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(INC_FLAGS),$(s),$(BUILD_DIR)/apps/template/$(basename $(patsubst apps/template/%,%,$(s))).o)))
+	$(file >>$@.tmp,])
+	@cmp -s $@.tmp $@ || mv $@.tmp $@
+	@rm -f $@.tmp
+
+$(CFG_INC_DIR)/config.h: boards/$(TARGET)/config.mk FORCE
+	$(shell mkdir -p $(dir $@))$(file >$@.tmp,$(CONFIG_CONTENT))
+	@cmp -s $@.tmp $@ || mv $@.tmp $@
+	@rm -f $@.tmp
+	@if [ -f boards/$(TARGET)/prepare.py ]; then python3 boards/$(TARGET)/prepare.py $(BUILD_DIR); fi
+
+.PHONY: FORCE
+FORCE:
+
+# Compile rules (host HAL files see only config.h; kernel sees kernel/include; OS sees kernel + usr/include)
+$(HAL_OBJS): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
+	@mkdir -p $(dir $@)
+	@echo "  CC  $<"
+	@$(CC) $(HAL_CFLAGS) -MMD -MP -I$(CFG_INC_DIR) -c $< -o $@
+
+$(filter $(OBJ_DIR)/kernel/%,$(STD_C_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
+	@mkdir -p $(dir $@)
+	@echo "  CC  $<"
+	@$(CC) $(CFLAGS) -MMD -MP $(KRN_FLAGS) -c $< -o $@
+
+$(filter-out $(OBJ_DIR)/kernel/%,$(STD_C_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
+	@mkdir -p $(dir $@)
+	@echo "  CC  $<"
+	@$(CC) $(CFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
+
+$(CPP_OBJS): $(OBJ_DIR)/%.o: %.cpp $(CFG_INC_DIR)/config.h
+	@mkdir -p $(dir $@)
+	@echo "  CXX $<"
+	@$(CXX) $(CXXFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
+
+$(ASM_OBJS): $(OBJ_DIR)/%.o: %.S $(CFG_INC_DIR)/config.h
+	@mkdir -p $(dir $@)
+	@echo "  AS  $<"
+	@$(AS) $(ASFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
+
+$(KERNEL_LIB): $(KERNEL_OBJS)
+	@mkdir -p $(dir $@)
+	@$(AR) rcs $@ $^
+
+$(OS_LIB): $(OS_OBJS)
+	@mkdir -p $(dir $@)
+	@$(AR) rcs $@ $^
+
+define APP_RULE
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: $(CFG_INC_DIR)/config.h FORCE
+	@mkdir -p $$(dir $$@)
+	@echo "  APP  $(1)"
+	@TARGET_CC="$(CC)" TARGET_CXX="$(CXX)" TARGET_AS="$(AS)" TARGET_AR="$(AR)" \
+	 TARGET_OBJCOPY="$(OBJCOPY)" TARGET_CFLAGS="$(CFLAGS)" TARGET_CXXFLAGS="$(CXXFLAGS)" \
+	 TARGET_ASFLAGS="$(ASFLAGS)" SDK_FLAGS="$(INC_FLAGS)" \
+	 APP_OUT="$(CURDIR)/$(BUILD_DIR)/apps/$(1)" APP_ARCHIVE="$(CURDIR)/$$@" \
+	 APP_NAME="$(1)" STANDALONE="0" \
+	 sh -c 'if [ -f apps/$(1)/Makefile ]; then $(MAKE) -s -C apps/$(1); \
+	        elif [ -f apps/$(1)/build.sh ]; then bash apps/$(1)/build.sh; \
+	        else python3 apps/$(1)/build.py; fi'
+	@if nm --defined-only "$$@" | grep -q ' T main$$$$'; then \
+		$(OBJCOPY) --redefine-sym main=app_$(1)_main "$$@"; \
+	fi
+endef
+$(foreach a,$(BUILD_APPS),$(eval $(call APP_RULE,$(a))))
+
+$(OUT_BIN): $(INIT_OBJ) $(OS_LIB) $(KERNEL_LIB) $(APP_ARCHIVES)
+	@$(foreach a,$(SKIPPED_APPS),echo "  SKIP apps/$(a) (no compile script)";)
+	@echo "  LD  $@"
+	@$(CC) $(LDFLAGS) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(INIT_OBJ) \
+		-Wl,--whole-archive $(APP_ARCHIVES) $(OS_LIB) -Wl,--no-whole-archive \
+		$(KERNEL_LIB) -o $@
+ifneq ($(CPU_ARCH),host)
+	@$(OBJCOPY) -O binary $@ $(BUILD_DIR)/os.bin
+endif
+
+test: $(KERNEL_LIB) $(CFG_INC_DIR)/config.h compile_commands.json
+	@echo "  TEST $(TEST_BIN)"
+	@$(CC) $(CFLAGS) $(KRN_FLAGS) kernel/tests/test_kernel.c \
+		$(KERNEL_LIB) $(LDFLAGS) -o $(TEST_BIN)
+	@./$(TEST_BIN)
+
+run: all
+ifneq ($(CPU_ARCH),host)
+	$(error "make run is only supported on host target")
+endif
+	@./$(OUT_BIN)
+
+sync-sdk: $(CFG_INC_DIR)/config.h
+	@rm -rf apps/template/sdk/include
+	@mkdir -p apps/template/sdk/include
+	@cp -r kernel/include/. apps/template/sdk/include/
+	@cp -r usr/include/. apps/template/sdk/include/
+	@cp $(CFG_INC_DIR)/config.h apps/template/sdk/include/config.h
+	@echo "  SDK synced -> apps/template/sdk/include"
+
+clean:
+	@rm -rf build compile_commands.json
+	@echo "  CLEAN build/"
+
+-include $(DEPS)

@@ -1,0 +1,36 @@
+{
+    "configurations": [
+        {
+            "name": "Linux-Host",
+            "compilerPath": "/usr/bin/gcc",
+            "cStandard": "c23",
+            "cppStandard": "c++23",
+            "intelliSenseMode": "linux-gcc-x64",
+            "compileCommands": "${workspaceFolder}/compile_commands.json",
+            "includePath": [
+                "${workspaceFolder}/build/host/config_include",
+                "${workspaceFolder}/kernel/include",
+                "${workspaceFolder}/usr/include"
+            ],
+            "defines": [
+                "TARGET_HOST=1",
+                "TARGET_ARMV7EM=0",
+                "TICK_HZ=1000",
+                "MAX_TASKS=32",
+                "MAX_PRIORITIES=32",
+                "MAX_FILES=16",
+                "DEFAULT_STACK_SIZE=65536",
+                "SCHED_ROUND_ROBIN=1",
+                "MUTEX_PRIORITY_INHERIT=1",
+                "ENABLE_APP_HOOKS=1",
+                "ENABLE_SLEEP_HOOKS=1",
+                "ENABLE_EVENTS=1",
+                "HAS_FPU=0",
+                "HAS_DMA=0",
+                "HAS_DSP=0",
+                "HAS_CRC=0"
+            ]
+        }
+    ],
+    "version": 4
+}
