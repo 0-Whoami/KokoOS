@@ -34,6 +34,13 @@
 - Visually clean, consistently formatted code with clear spacing and alignment.
 - Document only where needed, in a professional tone (concise doc comments for public interfaces, non-obvious logic).
 
+## Documentation (Mandatory Before Pushing)
+
+- **No push without updated docs**: Every change to build rules, `CONFIG_KEYS`, public headers, linker sections, boot flow, drivers, apps, or kernel behavior **must** update the affected documentation before pushing (`README.md`, `docs/wiki/`, and `kernel/readme.md` + `kernel/docs/` when `kernel/` changes).
+- **Verify against code**: State only exact file paths, symbol names, types, valid ranges, return/error conventions, and compile-time flags verified in the source.
+- **Clarity & specification**: Lead with a concise mental model (how and why it works), then give the exact specification (tables, signatures, invariants) with minimal ambiguity.
+- **Sync SDK headers**: Run `make sync-sdk` whenever `kernel/include/` or `usr/include/` changes.
+
 ## Responses
 
 - Be concise. Give code and only the explanation that's needed.

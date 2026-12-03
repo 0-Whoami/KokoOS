@@ -1,19 +1,41 @@
-# KokoOS Wiki
+# KokoOS Documentation
 
-Welcome to the **KokoOS** documentation.
+Welcome to the **KokoOS** wiki. This documentation is structured like a book: each chapter starts with the mental model (_why_ a mechanism exists and _how_ it flows), walks through concrete examples, and ends with the exact specification.
 
-## Pages
+## Table of Contents
 
-1. [Architecture](./Architecture.md) — Submodule separation, Unix/Linux layering, static memory model, and ELF linker-section discovery.
-2. [Build and Configuration](./Build-and-Config.md) — `Makefile`, `boards/*/config.mk`, `config.h`, and header auto-sync.
-3. [App Development](./App-Development.md) — Cloning `apps/template/`, multi-language `src/{c,cpp,asm}/`, `APP_ROLE_*` bitmasks, `APP_DEFINE` / `ENTRY_DEFINE`, hooks, and SDK updates.
-4. [OS API Reference](./OS-API-Reference.md) — `unistd.h`, `fcntl.h`, `sys/ioctl.h`, `stdio.h`, `string.h`, `/dev/*`, and driver authoring (`DEVICE_DEFINE`).
-5. [Porting and Hardware Acceleration](./Porting-and-Hardware-Accel.md) — Implementing `arch.h`, zero-cost `accel.h` primitives, and verifying zero overhead with `nm` / `objdump`.
+### Part I — Start & Orient
 
-## Standalone Kernel Docs
+1. **[Getting Started](./Getting-Started.md)** — Prerequisites, cloning with submodules, running `make test` and `make run WITH_TEMPLATE=1`, overriding config flags, creating your first app, and ARM cross-builds.
+2. **[Architecture & Boot Flow](./Architecture.md)** — The three-layer boundary, static memory model (zero `malloc`), ELF linker-section discovery (`.init_1..3`, `.devices`, `.apps`), and the exact boot timeline.
 
-Kernel-specific internals live inside the `kernel/` submodule:
+### Part II — Build, Develop & Reference
+
+3. **[Build System & Configuration](./Build-and-Config.md)** — `Makefile` targets, `boards/<target>/config.mk`, all 16 `CONFIG_KEYS` with `_Static_assert` invariants, `compile_commands.json`, and the app build contract.
+4. **[Application Development](./App-Development.md)** — `apps/template/` layout, standalone vs. integrated builds, `APP_ROLE_*` bitmasks, `APP_DEFINE` / `ENTRY_DEFINE`, `app_spawn()`, and lifecycle/sleep/event hooks.
+5. **[OS API & Driver Reference](./OS-API-Reference.md)** — POSIX file I/O (`open`, `read`, `write`, `close`, `ioctl`, `sleep`, `usleep`), freestanding `lib/libc/`, `pthread` & synchronization, per-task `errno`, and `DEVICE_DEFINE`.
+
+### Part III — Internals & Porting
+
+6. **[Porting & Hardware Acceleration](./Porting-and-Hardware-Accel.md)** — Implementing `kernel/include/arch.h`, stack frame & PendSV/SysTick contracts, `accel.h` compile-time primitives, and verifying zero overhead with `nm` / `objdump`.
+7. **[Codebase Reading Guide](./Reading-Guide.md)** — A 5-phase, file-by-file reading path through the entire repository with checkpoints.
+
+---
+
+## Standalone Kernel Docs (`kernel/` Submodule)
+
+The `kernel/` directory is an independent submodule (`KokoOS_kernel`) with its own concise documentation for standalone use:
+
 - [Kernel README](../../kernel/readme.md)
 - [Kernel Architecture](../../kernel/docs/architecture.md)
 - [Scheduler & Synchronization](../../kernel/docs/scheduler-and-sync.md)
 - [Architecture Porting Guide](../../kernel/docs/arch-porting.md)
+
+## Conventions Used in This Wiki
+
+- **Compile-time flags** (e.g., `ENABLE_SLEEP_HOOKS=0`) are preprocessor macros generated into `build/<target>/config_include/config.h` and guarded by `kernel/include/config_defaults.h`.
+- **Priorities**: `0` is the **highest** priority; `MAX_PRIORITIES - 1` is reserved for the kernel idle task.
+- **Error returns**:
+  - `pthread_*` and `sched_task_*` functions return `0` on success or a **positive** `errno` code (`EINVAL`, `ENOMEM`, `EBUSY`, etc.).
+  - POSIX I/O functions (`open`, `read`, `write`, `close`, `ioctl`) return `-1` on failure and store the positive error code in per-task `errno`.
+  - Driver `file_ops_t` callbacks return `>= 0` on success or **negative** `-errno` on failure.
