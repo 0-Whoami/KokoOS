@@ -5,8 +5,8 @@ KokoOS is built around three ideas: **strict layer isolation**, **zero-unused-ov
 ### Mental Model: Why Zero-Unused-Overhead + Linker-Section Packing Works
 
 Rather than sizing one giant monolithic task/stack/hook array for `MAX_TASKS`, KokoOS splits resources along two axes:
-1. **Static-per-entry allocation via linker sections**: Each `APP_DEFINE` / `ENTRY_DEFINE` emits its own `task_t` into `.bss.app_tcbs` and exact-sized stack into `.bss.app_stacks`, while its descriptor sits in `.apps`. Opt-in hooks (`APP_ON_INIT`, `APP_ON_EXIT`, `ENTRY_ON_EXIT`, `APP_ON_EVENT`, `APP_ON_SLEEP`, `APP_ON_WAKE`) sit in dedicated `.app_*` sections instead of bloating every `app_entry_t`.
-2. **Opt-in runtime pools**: `MAX_DYNAMIC_TASKS=0` compiles out `dyn_tasks[]` and `default_stacks[][]` completely (`0` bytes `.bss`), `MAX_FILES=0` compiles out `fd_table[]` (routing stdio `0..2` directly to `"tty0"`), and `IDLE_STACK_SIZE` sizes the idle task's stack independently of user stacks.
+1. **Static-per-entry allocation via linker sections**: Each `APP_DEFINE` / `ENTRY_DEFINE` emits its own `task_t` into `.bss.app_tcbs` and exact-sized stack into `.bss.app_stacks` (aligned to `APP_STACK_ALIGN`: `32` bytes when `HAS_MPU`, else `16`), while its descriptor sits in `.apps`. Hook/event-only services registered with `SERVICE_DEFINE` / `SERVICE_DEFINE_EX` emit only an `app_entry_t` in `.apps` with zero `.bss.app_tcbs` / `.bss.app_stacks` overhead. Opt-in hooks (`APP_ON_INIT`, `APP_ON_EXIT`, `ENTRY_ON_EXIT`, `APP_ON_EVENT`, `APP_ON_SLEEP`, `APP_ON_WAKE`) sit in dedicated `.app_*` sections instead of bloating every `app_entry_t`.
+2. **Opt-in runtime pools**: `MAX_DYNAMIC_TASKS=0` compiles out `dyn_tasks[]` and `default_stacks[][]` completely (`0` bytes `.bss`), `MAX_FILES=0` compiles out `fd_table[]` (routing stdio `0..2` directly to `"tty0"`), `MAX_SPAWN_SLOTS=0` strips `spawn_slots[]` and `spawn_entry_runner()`, and `IDLE_STACK_SIZE` sizes the idle task's stack independently of user stacks.
 
 ---
 
@@ -43,10 +43,10 @@ Every core table in KokoOS is statically sized at compile time from `config.h` c
 | Table / Pool                   | Location              | Size / Guard                               | Purpose                                                                                             |
 | ------------------------------ | --------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------- |
 | Task Slot Pointers             | `kernel/src/sched.c`  | `task_t *task_slots[MAX_TASKS]`            | Maps `uint8_t` slot IDs (`0..MAX_TASKS-1`) to static or dynamic `task_t` (`0` = idle)               |
-| Idle Task & Stack              | `kernel/src/sched.c`  | `idle_task` + `idle_stack[IDLE_STACK_SIZE]`| Dedicated TCB and 16-byte aligned stack for slot `0`                                                |
+| Idle Task & Stack              | `kernel/src/sched.c`  | `idle_task` + `idle_stack[IDLE_STACK_SIZE]`| Dedicated TCB and `STACK_ALIGN`-aligned stack (`32` B if `HAS_MPU`, else `16` B) for slot `0`       |
 | Dynamic Task & Stack Pool      | `kernel/src/sched.c`  | `MAX_DYNAMIC_TASKS * (sizeof(task_t) + DEFAULT_STACK_SIZE)` | Used by `sched_task_create()` / `pthread_create()`; **0 bytes** when `MAX_DYNAMIC_TASKS == 0`       |
-| Static App TCBs & Stacks       | `.bss.app_tcbs` / `.bss.app_stacks` | Exact per-entry `task_t` + `stack_bytes` | Emitted per `APP_DEFINE` / `ENTRY_DEFINE`; launched with `sched_task_create_static()`               |
-| Spawn Argument Slots           | `init/main.c`         | `spawn_slots[MAX_SPAWN_SLOTS]` (`4`)       | Temporary `argc`/`argv` handoff only when `app_spawn()` is called with `argc > 0 && argv`           |
+| Static App TCBs & Stacks       | `.bss.app_tcbs` / `.bss.app_stacks` | Exact per-entry `task_t` + `stack_bytes` | Emitted per `APP_DEFINE` / `ENTRY_DEFINE` (`0` B for `SERVICE_DEFINE*`); launched with `sched_task_create_static()` |
+| Spawn Argument Slots           | `init/main.c`         | `spawn_slots[MAX_SPAWN_SLOTS]` (`4`)       | Temporary `argc`/`argv` handoff when `app_spawn()` is called with `argc > 0 && argv`; **0 bytes** (omits `spawn_entry_runner()`) when `MAX_SPAWN_SLOTS == 0` |
 | File Descriptor Table          | `fs/file.c`           | `fd_table[MAX_FILES]`                      | Slots `0..2` bound to `tty0`; `3..MAX_FILES-1` for `open()`; **0 bytes** when `MAX_FILES == 0`      |
 
 Because all sizes are known at link time, `make size` (`arm-none-eabi-size` or `size`) reports your exact RAM footprint before flashing.
@@ -65,14 +65,14 @@ When you use the registration macros, each item is placed as a `static` object i
 | `.init_2`         | `INIT_DRIVER(fn)`                          | `usr/include/sys/init.h`   | `init_call_t` (`int (*)(void)`) | `init/main.c` (`os_boot`)                         |
 | `.init_3`         | `INIT_FS(fn)`                              | `usr/include/sys/init.h`   | `init_call_t` (`int (*)(void)`) | `init/main.c` (`os_boot`)                         |
 | `.devices`        | `DEVICE_DEFINE*`                           | `usr/include/sys/device.h` | `device_t`                      | `fs/file.c` (`device_find`)                       |
-| `.apps`           | `APP_DEFINE*` / `ENTRY_DEFINE*`            | `usr/include/sys/app.h`    | `app_entry_t`                   | `init/main.c` (`os_boot`, `app_find`, `app_list`) |
+| `.apps`           | `APP_DEFINE*` / `ENTRY_DEFINE*` / `SERVICE_DEFINE*` | `usr/include/sys/app.h` | `app_entry_t`             | `init/main.c` (`os_boot`, `app_find`, `app_list`, `app_list_launchable`) |
 | `.app_init`       | `APP_ON_INIT(fn)`                          | `usr/include/sys/app.h`    | `app_init_fn_t`                 | `init/main.c` (`os_boot`, `#if ENABLE_APP_HOOKS`) |
 | `.app_exit`       | `APP_ON_EXIT(fn)` / `ENTRY_ON_EXIT(id, fn)` | `usr/include/sys/app.h`   | `app_exit_hook_t`               | `init/main.c` (`run_exit_hooks`, `#if ENABLE_APP_HOOKS`) |
 | `.app_event`      | `APP_ON_EVENT(fn)`                         | `usr/include/sys/app.h`    | `app_event_fn_t`                | `init/main.c` (`app_broadcast_event`, `#if ENABLE_APP_HOOKS && ENABLE_EVENTS`) |
 | `.app_sleep`      | `APP_ON_SLEEP(fn)`                         | `usr/include/sys/app.h`    | `app_sleep_fn_t`                | `init/main.c` (`app_notify_sleep`, `#if ENABLE_SLEEP_HOOKS`) |
 | `.app_wake`       | `APP_ON_WAKE(fn)`                          | `usr/include/sys/app.h`    | `app_wake_fn_t`                 | `init/main.c` (`app_notify_wake`, `#if ENABLE_SLEEP_HOOKS`) |
 | `.bss.app_tcbs`   | `APP_DEFINE*` / `ENTRY_DEFINE*`            | `usr/include/sys/app.h`    | `task_t` (`NOLOAD`, `ALIGN(8)`) | `e->tcb` -> `sched_task_create_static()`          |
-| `.bss.app_stacks` | `APP_DEFINE*` / `ENTRY_DEFINE*`            | `usr/include/sys/app.h`    | `uint8_t[]` (`NOLOAD`, `ALIGN(16)`) | `e->stack` -> `sched_task_create_static()`    |
+| `.bss.app_stacks` | `APP_DEFINE*` / `ENTRY_DEFINE*`            | `usr/include/sys/app.h`    | `uint8_t[]` (`NOLOAD`, `APP_STACK_ALIGN`: `32` if `HAS_MPU`, else `16`) | `e->stack` -> `sched_task_create_static()` |
 
 Both `boards/host/sections.ld` (`INSERT AFTER .data` / `INSERT AFTER .bss`) and `boards/armv7em_qemu/memory.ld` wrap each section with `KEEP()` and export `__start_<name>` and `__stop_<name>` symbols:
 
@@ -101,7 +101,7 @@ flowchart TD
     E --> F["Run .init_3 (INIT_FS) callbacks — fs_init() binds fd 0..2 to tty0 (if MAX_FILES > 0)"]
     F --> G{"ENABLE_APP_HOOKS == 1?"}
     G -- Yes --> H["Call each fn in .app_init"]
-    G -- No --> I["Scan .apps for APP_ROLE_DAEMON | APP_ROLE_ONESHOT"]
+    G -- No --> I["Scan .apps for APP_ROLE_DAEMON | APP_ROLE_ONESHOT (with non-NULL entry/tcb/stack)"]
     H --> I
     I --> J["sched_task_create_static(e->tcb, e->stack, e->stack_size, ...)"]
     J --> K["sched_start() — switches to highest-priority ready task"]

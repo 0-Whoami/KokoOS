@@ -20,9 +20,13 @@
  #define ENABLE_TASK_JOIN 1
  #define ENABLE_TASK_ERRNO 1
  #define ENABLE_CONDVAR 1
+ #define ENABLE_STACK_GUARD 0
+ #define MAX_SPAWN_SLOTS 4
  #define HAS_FPU 0
+ #define HAS_MPU 0
  #define HAS_DMA 0
  #define HAS_DSP 0
  #define HAS_CRC 0
+ #define KERNEL_IRQ_PRIO 0x80
 
 #endif /* CONFIG_H */

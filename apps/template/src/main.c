@@ -1,5 +1,6 @@
-/*
- * KokoOS Template Application
+/**
+ * @file apps/template/src/main.c
+ * @brief Template KokoOS application demonstrating IPC, hooks, multi-entry threads, and device I/O.
  *
  * Demonstrates zero-overhead compile-time registration of:
  *   - Typed lock-free IPC channel (MSG_CHANNEL_DEFINE)
@@ -18,8 +19,10 @@
 #include <sys/ipc.h>
 #include <unistd.h>
 
-/* Statically allocated SPSC ring buffer (4 slots) + atomic event flags. */
+/** @brief Typed lock-free SPSC message channel with 4 uint32_t slots. */
 MSG_CHANNEL_DEFINE(template_chan_t, uint32_t, 4);
+
+/** @brief Static IPC channel instance shared between template_main() and template_worker(). */
 static template_chan_t template_chan = MSG_CHANNEL_INIT;
 
 /* --- Opt-in Lifecycle, Event & Sleep Hooks ---
@@ -29,17 +32,30 @@ static template_chan_t template_chan = MSG_CHANNEL_INIT;
  * these static functions are stripped by the compiler with 0 bytes overhead.
  */
 
+/**
+ * @brief Application initialization hook invoked before entry threads start.
+ * @return 0 on success.
+ */
 static int template_on_init(void)
 {
     printf("[template] on_init hook\n");
     return 0;
 }
 
+/**
+ * @brief Application exit hook invoked when the primary template_main() entry returns.
+ */
 static void template_on_exit(void)
 {
     printf("[template] on_exit hook\n");
 }
 
+/**
+ * @brief Service event handler invoked by app_broadcast_event().
+ * @param event Application-defined event identifier.
+ * @param data Optional NUL-terminated string payload, or NULL.
+ * @return 0 on success.
+ */
 static int template_on_event(uint32_t event, void *data)
 {
     printf("[template] service event=%u data=%s\n",
@@ -47,11 +63,17 @@ static int template_on_event(uint32_t event, void *data)
     return 0;
 }
 
+/**
+ * @brief Power-management hook invoked before the runtime enters idle sleep.
+ */
 static void template_on_sleep(void)
 {
     printf("[template] on_sleep hook\n");
 }
 
+/**
+ * @brief Power-management hook invoked after the runtime wakes from idle sleep.
+ */
 static void template_on_wake(void)
 {
     printf("[template] on_wake hook\n");
@@ -63,6 +85,12 @@ static void template_on_wake(void)
  * collide on global `main` symbols.
  */
 
+/**
+ * @brief On-demand command entry spawned via app_spawn("template-cmd", ...).
+ * @param argc Argument count passed to the command.
+ * @param argv Argument vector passed to the command.
+ * @return 0 on success.
+ */
 static int template_cmd(int argc, char **argv)
 {
     printf("[template-cmd] invoked argc=%d arg0=%s\n",
@@ -70,6 +98,13 @@ static int template_cmd(int argc, char **argv)
     return 0;
 }
 
+/**
+ * @brief Background daemon entry that drains messages from template_chan.
+ * @param argc Unused argument count.
+ * @param argv Unused argument vector.
+ * @return 0 on completion.
+ * @note Sleeps 5 ms cooperatively via usleep() before polling template_chan.
+ */
 static int template_worker(int argc, char **argv)
 {
     (void)argc;
@@ -91,6 +126,14 @@ static int template_worker(int argc, char **argv)
     return 0;
 }
 
+/**
+ * @brief Primary template application entry point.
+ * @param argc Unused argument count.
+ * @param argv Unused argument vector.
+ * @return 0 on completion.
+ * @note Exercises write(), open()/close() on /dev/tty0, app_list(),
+ *       msg_try_send(), app_spawn(), and app_broadcast_event().
+ */
 static int template_main(int argc, char **argv)
 {
     (void)argc;
@@ -109,7 +152,9 @@ static int template_main(int argc, char **argv)
     /* Inspect all entries discovered in the .apps ELF linker section. */
     const app_entry_t *entries[8];
     size_t count = app_list(entries, 8u);
+    size_t launchable = app_list_launchable(entries, 8u);
     printf("[template] discovered %u app entry point(s)\n", (unsigned)count);
+    printf("[template] launchable=%u (APP_ROLE_APP)\n", (unsigned)launchable);
 
     /* Send two messages to the daemon worker over the zero-heap IPC channel. */
     (void)msg_try_send(&template_chan, 0x4B4F0001u);
@@ -131,9 +176,14 @@ static int template_main(int argc, char **argv)
 /* --- Declarative Entry & Hook Registration ---
  * APP_DEFINE / ENTRY_DEFINE allocate each entry's static TCB (.bss.app_tcbs),
  * exact stack (.bss.app_stacks), and Flash descriptor (.apps) at compile time.
+ *
+ * APP_ROLE_APP marks user-launchable applications (shown in a launcher / icon
+ * list via app_list_launchable()), while helper daemons (template-worker) and
+ * on-demand CLI commands (template-cmd) omit APP_ROLE_APP so they stay hidden
+ * from the launcher.
  */
 
-APP_DEFINE("template", template_main, APP_ROLE_ONESHOT | APP_ROLE_SERVICE, 8, DEFAULT_STACK_SIZE);
+APP_DEFINE("template", template_main, APP_ROLE_ONESHOT | APP_ROLE_SERVICE | APP_ROLE_APP, 8, DEFAULT_STACK_SIZE);
 ENTRY_DEFINE(worker, "template-worker", template_worker, APP_ROLE_DAEMON, 10, DEFAULT_STACK_SIZE);
 ENTRY_DEFINE(cmd, "template-cmd", template_cmd, APP_ROLE_COMMAND, 12, DEFAULT_STACK_SIZE);
 

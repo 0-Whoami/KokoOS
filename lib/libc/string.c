@@ -1,3 +1,8 @@
+/**
+ * @file lib/libc/string.c
+ * @brief Freestanding memory and string manipulation primitives for KokoOS.
+ */
+
 #include "config_defaults.h"
 #include "string.h"
 #include <stdint.h>
@@ -26,6 +31,7 @@ void *os_memmove(void *dst, const void *src, size_t n)
 {
     uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
+    /* Copy backward when destination overlaps above source to preserve unread bytes. */
     if (d < s) {
         while (n-- > 0) {
             *d++ = *s++;
@@ -69,6 +75,7 @@ int os_strcmp(const char *a, const char *b)
         a++;
         b++;
     }
+    /* Compare as unsigned char per C standard string ordering rules. */
     return (int)(unsigned char)*a - (int)(unsigned char)*b;
 }
 
@@ -86,6 +93,7 @@ char *os_strchr(const char *s, int c)
 {
     const char target = (char)c;
     for (;; s++) {
+        /* Check target before NUL so searching for '\0' returns the terminator. */
         if (*s == target) {
             return (char *)s;
         }
@@ -96,12 +104,71 @@ char *os_strchr(const char *s, int c)
 }
 
 #if !TARGET_HOST
+/**
+ * @brief Standard symbol alias for os_memcpy() (satisfies compiler-emitted calls).
+ * @param dst Destination memory buffer.
+ * @param src Source memory buffer.
+ * @param n   Number of bytes to copy.
+ * @return @p dst.
+ */
 void *memcpy(void *dst, const void *src, size_t n) __attribute__((alias("os_memcpy")));
+
+/**
+ * @brief Standard symbol alias for os_memset() (satisfies compiler-emitted calls).
+ * @param dst Destination memory buffer.
+ * @param c   Byte value (converted to `unsigned char`) to fill.
+ * @param n   Number of bytes to set.
+ * @return @p dst.
+ */
 void *memset(void *dst, int c, size_t n) __attribute__((alias("os_memset")));
+
+/**
+ * @brief Standard symbol alias for os_memmove() (satisfies compiler-emitted calls).
+ * @param dst Destination memory buffer.
+ * @param src Source memory buffer.
+ * @param n   Number of bytes to move.
+ * @return @p dst.
+ */
 void *memmove(void *dst, const void *src, size_t n) __attribute__((alias("os_memmove")));
+
+/**
+ * @brief Standard symbol alias for os_memcmp() (satisfies compiler-emitted calls).
+ * @param a First memory buffer.
+ * @param b Second memory buffer.
+ * @param n Number of bytes to compare.
+ * @return Difference between first mismatched bytes, or 0 if equal.
+ */
 int   memcmp(const void *a, const void *b, size_t n) __attribute__((alias("os_memcmp")));
+
+/**
+ * @brief Standard symbol alias for os_strlen().
+ * @param s NUL-terminated string.
+ * @return Length of @p s in bytes excluding the NUL terminator.
+ */
 size_t strlen(const char *s) __attribute__((alias("os_strlen")));
+
+/**
+ * @brief Standard symbol alias for os_strcmp().
+ * @param a First NUL-terminated string.
+ * @param b Second NUL-terminated string.
+ * @return Negative, zero, or positive ordering difference.
+ */
 int   strcmp(const char *a, const char *b) __attribute__((alias("os_strcmp")));
+
+/**
+ * @brief Standard symbol alias for os_strncmp().
+ * @param a First string.
+ * @param b Second string.
+ * @param n Maximum number of characters to compare.
+ * @return Negative, zero, or positive ordering difference within @p n bytes.
+ */
 int   strncmp(const char *a, const char *b, size_t n) __attribute__((alias("os_strncmp")));
+
+/**
+ * @brief Standard symbol alias for os_strchr().
+ * @param s NUL-terminated string to search.
+ * @param c Character (converted to `char`) to locate.
+ * @return Pointer to first match in @p s, or `NULL` if not found.
+ */
 char *strchr(const char *s, int c) __attribute__((alias("os_strchr")));
 #endif

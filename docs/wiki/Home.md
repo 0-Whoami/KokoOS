@@ -11,8 +11,8 @@ Welcome to the **KokoOS** wiki. This documentation is structured like a book: ea
 
 ### Part II — Build, Develop & Reference
 
-3. **[Build System & Configuration](./Build-and-Config.md)** — `Makefile` targets (including `make size`), `boards/<target>/config.mk`, all 22 `CONFIG_KEYS` with `_Static_assert` invariants, `compile_commands.json`, and the app build contract.
-4. **[Application Development](./App-Development.md)** — `apps/template/` layout (`sdk/standalone.{c,ld}`), standalone vs. integrated builds, `APP_ROLE_*` bitmasks, `APP_DEFINE` / `ENTRY_DEFINE`, `APP_ON_*` hook macros, `app_spawn()`, and the C++23 SDK (`sys/app.hpp`).
+3. **[Build System & Configuration](./Build-and-Config.md)** — `Makefile` targets (including `make size`), `boards/<target>/config.mk`, all 26 `CONFIG_KEYS` with `_Static_assert` invariants, `compile_commands.json`, and the app build contract.
+4. **[Application Development](./App-Development.md)** — `apps/template/` layout (`sdk/standalone.{c,ld}`), standalone vs. integrated builds, `APP_ROLE_*` bitmasks (including `APP_ROLE_APP`), `APP_DEFINE` / `ENTRY_DEFINE` / `SERVICE_DEFINE`, `APP_ON_*` hook macros, `app_spawn()` / `app_list_launchable()`, and the C++23 SDK (`sys/app.hpp`).
 5. **[OS API & Driver Reference](./OS-API-Reference.md)** — POSIX file I/O (`MAX_FILES=0` zero-RAM mode, `IOCTL_*` / `ioctl_call`), freestanding `lib/libc/` (`ENABLE_PRINTF_64`), compact `pthread` sync, `DEVICE_DEFINE_SIMPLE` / `DEVICE_DEFINE_WITH_OPS`, and lock-free SPSC / event / IPC headers (`sys/spsc.h`, `sys/event.h`, `sys/ipc.h`).
 
 ### Part III — Internals & Porting

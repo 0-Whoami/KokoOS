@@ -49,8 +49,8 @@ CONFIG_KEYS := \
 	TARGET_HOST TARGET_ARMV7EM TICK_HZ MAX_TASKS MAX_DYNAMIC_TASKS MAX_PRIORITIES MAX_FILES \
 	DEFAULT_STACK_SIZE IDLE_STACK_SIZE SCHED_ROUND_ROBIN MUTEX_PRIORITY_INHERIT \
 	ENABLE_APP_HOOKS ENABLE_SLEEP_HOOKS ENABLE_EVENTS ENABLE_PRINTF_64 \
-	ENABLE_TASK_JOIN ENABLE_TASK_ERRNO ENABLE_CONDVAR \
-	HAS_FPU HAS_DMA HAS_DSP HAS_CRC
+	ENABLE_TASK_JOIN ENABLE_TASK_ERRNO ENABLE_CONDVAR ENABLE_STACK_GUARD MAX_SPAWN_SLOTS \
+	HAS_FPU HAS_MPU HAS_DMA HAS_DSP HAS_CRC KERNEL_IRQ_PRIO
 
 define CONFIG_CONTENT
 #ifndef CONFIG_H
@@ -112,7 +112,7 @@ COMMA := ,
 TEMPLATE_C_SRCS   := $(call rwildcard,apps/template/src,*.c)
 TEMPLATE_CPP_SRCS := $(call rwildcard,apps/template/src,*.cpp)
 
-.PHONY: all test run sync-sdk size clean FORCE
+.PHONY: all test run sync-sdk size stack-usage docs clean FORCE
 
 all: $(OUT_BIN) compile_commands.json
 
@@ -227,6 +227,32 @@ sync-sdk: $(CFG_INC_DIR)/config.h
 size: $(KERNEL_LIB) $(OS_LIB) $(INIT_OBJ)
 	@$(SIZE) $(KERNEL_LIB) $(OS_LIB) $(INIT_OBJ)
 	$(if $(wildcard $(OUT_BIN)),@$(SIZE) $(OUT_BIN),)
+
+SU_DIR   := $(BUILD_DIR)/stack_usage
+SU_FLAGS := -fstack-usage -fcallgraph-info=su
+SU_HAL_OBJS := $(patsubst %,$(SU_DIR)/%.o,$(basename $(HAL_SRCS)))
+SU_KRN_OBJS := $(patsubst %,$(SU_DIR)/%.o,$(basename $(filter kernel/%,$(STD_C_SRCS))))
+SU_OS_OBJS  := $(patsubst %,$(SU_DIR)/%.o,$(basename $(filter-out kernel/%,$(STD_C_SRCS))))
+SU_APP_OBJS := $(if $(filter 1,$(WITH_TEMPLATE)),$(patsubst %,$(SU_DIR)/%.o,$(basename $(TEMPLATE_C_SRCS))),)
+
+$(SU_HAL_OBJS): $(SU_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
+	@$(call MKDIR_P,$(dir $@))
+	@$(CC) $(HAL_CFLAGS) $(SU_FLAGS) -I$(CFG_INC_DIR) -c $< -o $@
+
+$(SU_KRN_OBJS): $(SU_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
+	@$(call MKDIR_P,$(dir $@))
+	@$(CC) $(CFLAGS) $(SU_FLAGS) $(KRN_FLAGS) -c $< -o $@
+
+$(SU_OS_OBJS) $(SU_APP_OBJS): $(SU_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
+	@$(call MKDIR_P,$(dir $@))
+	@$(CC) $(CFLAGS) $(SU_FLAGS) $(INC_FLAGS) -c $< -o $@
+
+stack-usage: $(SU_HAL_OBJS) $(SU_KRN_OBJS) $(SU_OS_OBJS) $(SU_APP_OBJS)
+	@python3 tools/stack_usage.py $(SU_DIR) --target $(TARGET)
+
+docs:
+	doxygen Doxyfile
+	@echo "  DOCS -> build/docs/html/index.html"
 
 clean:
 	@$(call RM_RF,build compile_commands.json)

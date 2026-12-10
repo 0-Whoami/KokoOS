@@ -1,3 +1,8 @@
+/**
+ * @file apps/template/tests/test_sdk_cpp.cpp
+ * @brief Standalone C++23 SDK integration tests covering RAII wrappers, SpscQueue, and EventFlags.
+ */
+
 #include <cstddef>
 #include <cstdint>
 #include <sys/app.hpp>
@@ -41,8 +46,13 @@ static_assert(!__is_polymorphic(os::EventFlags));
 static_assert(os::SpscQueue<std::uint32_t, 8u>::capacity() == 8u);
 static_assert(!__is_polymorphic(os::SpscQueue<std::uint32_t, 8u>));
 
+/** @brief Total number of failed CHECK() assertions recorded during test execution. */
 static int g_failures = 0;
 
+/**
+ * @brief Verify a test condition and record a failure if it evaluates to false.
+ * @param cond Boolean expression to evaluate.
+ */
 #define CHECK(cond)                                                          \
     do {                                                                     \
         if (!(cond)) {                                                       \
@@ -55,17 +65,28 @@ static int g_failures = 0;
 
 namespace {
 
+/** @brief Ioctl request code to write a uint32_t register value on /dev/cpp-dev. */
 constexpr unsigned long CPP_IOCTL_SET = IOCTL_IOW('C', 1, std::uint32_t);
+/** @brief Ioctl request code to read the uint32_t register value from /dev/cpp-dev. */
 constexpr unsigned long CPP_IOCTL_GET = IOCTL_IOR('C', 2, std::uint32_t);
 
+/** @brief Backing state for the C++ test device /dev/cpp-dev. */
 struct CppDevState {
-    std::uint32_t reg = 0u;
-    std::uint8_t  buf[16]{};
-    std::size_t   len = 0u;
+    std::uint32_t reg = 0u;    /**< Register value accessed via CPP_IOCTL_SET/GET. */
+    std::uint8_t  buf[16]{};   /**< Backing buffer for read/write operations. */
+    std::size_t   len = 0u;    /**< Number of valid bytes stored in @ref buf. */
 };
 
+/** @brief Global state instance bound to /dev/cpp-dev. */
 CppDevState g_cpp_dev{};
 
+/**
+ * @brief Read handler for /dev/cpp-dev.
+ * @param ctx Pointer to CppDevState instance.
+ * @param buf Destination buffer.
+ * @param count Maximum number of bytes to copy.
+ * @return Number of bytes copied into @p buf.
+ */
 long cpp_dev_read(void *ctx, void *buf, std::size_t count)
 {
     auto *s = static_cast<CppDevState *>(ctx);
@@ -76,6 +97,13 @@ long cpp_dev_read(void *ctx, void *buf, std::size_t count)
     return static_cast<long>(n);
 }
 
+/**
+ * @brief Write handler for /dev/cpp-dev.
+ * @param ctx Pointer to CppDevState instance.
+ * @param buf Source data buffer.
+ * @param count Number of bytes requested to write (clamped to 16 bytes).
+ * @return Number of bytes written into @ref CppDevState::buf.
+ */
 long cpp_dev_write(void *ctx, const void *buf, std::size_t count)
 {
     auto *s = static_cast<CppDevState *>(ctx);
@@ -87,6 +115,14 @@ long cpp_dev_write(void *ctx, const void *buf, std::size_t count)
     return static_cast<long>(n);
 }
 
+/**
+ * @brief Ioctl handler for /dev/cpp-dev supporting CPP_IOCTL_SET and CPP_IOCTL_GET.
+ * @param ctx Pointer to CppDevState instance.
+ * @param req Encoded ioctl request code.
+ * @param arg Non-null pointer to uint32_t value for set/get transfer.
+ * @retval 0 Command handled successfully.
+ * @retval -EINVAL Unknown request code or null @p arg pointer.
+ */
 int cpp_dev_ioctl(void *ctx, unsigned long req, void *arg)
 {
     auto *s = static_cast<CppDevState *>(ctx);
@@ -108,12 +144,18 @@ DEVICE_DEFINE_WITH_OPS("cpp-dev", &g_cpp_dev,
                        .write = cpp_dev_write,
                        .ioctl = cpp_dev_ioctl);
 
+/** @brief Shared synchronization state used to test os::Mutex, os::MutexGuard, and os::CondVar. */
 struct SyncState {
-    os::Mutex   mtx;
-    os::CondVar cv;
-    int         stage = 0;
+    os::Mutex   mtx;       /**< Mutex protecting @ref stage. */
+    os::CondVar cv;        /**< Condition variable signaling @ref stage transitions. */
+    int         stage = 0; /**< Handshake stage counter (0 -> 1 -> 2). */
 };
 
+/**
+ * @brief Worker thread waiting for stage >= 1, advancing stage to 2, and broadcasting.
+ * @param raw Pointer to SyncState instance.
+ * @return nullptr always.
+ */
 void *condvar_worker(void *raw)
 {
     auto *st = static_cast<SyncState *>(raw);
@@ -128,6 +170,9 @@ void *condvar_worker(void *raw)
     return nullptr;
 }
 
+/**
+ * @brief Test os::Mutex, RAII os::MutexGuard, and os::CondVar wait/signal/broadcast.
+ */
 void test_mutex_and_condvar()
 {
     os::Mutex mtx;
@@ -159,6 +204,9 @@ void test_mutex_and_condvar()
     CHECK(st.stage == 2);
 }
 
+/**
+ * @brief Test os::File open, ioctl, read/write, move semantics, release(), and close().
+ */
 void test_file()
 {
     os::File missing = os::File::open("/dev/no-such-cpp-dev", O_RDONLY);
@@ -202,8 +250,14 @@ void test_file()
     CHECK(!f4.is_open());
 }
 
+/** @brief Eight-slot uint32_t SPSC queue specialization under test. */
 using Queue8 = os::SpscQueue<std::uint32_t, 8u>;
 
+/**
+ * @brief Producer thread pushing 32 multiples of 3 into Queue8, yielding while full.
+ * @param raw Pointer to Queue8 instance.
+ * @return nullptr always.
+ */
 void *spsc_producer(void *raw)
 {
     auto *q = static_cast<Queue8 *>(raw);
@@ -215,6 +269,9 @@ void *spsc_producer(void *raw)
     return nullptr;
 }
 
+/**
+ * @brief Test single-threaded and producer-consumer os::SpscQueue operations.
+ */
 void test_spsc_queue()
 {
     Queue8 q;
@@ -250,6 +307,9 @@ void test_spsc_queue()
     CHECK(q.empty());
 }
 
+/**
+ * @brief Test os::EventFlags construction, set, try_take (all/any), and clear operations.
+ */
 void test_event_flags()
 {
     os::EventFlags ev(0x01u);
@@ -277,6 +337,13 @@ void test_event_flags()
 
 } /* namespace */
 
+/**
+ * @brief Entry point executing all C++23 SDK integration tests.
+ * @param argc Unused argument count.
+ * @param argv Unused argument vector.
+ * @retval 0 All tests passed.
+ * @retval 1 One or more CHECK() assertions failed.
+ */
 int main(int argc, char **argv)
 {
     (void)argc;

@@ -32,7 +32,10 @@
 ## Style
 
 - Visually clean, consistently formatted code with clear spacing and alignment.
-- Document only where needed, in a professional tone (concise doc comments for public interfaces, non-obvious logic).
+- Use Doxygen `@`-style comments (`/** @brief ... @param ... @return ... */`, `/**< ... */` for struct/enum members, `@file`/`@brief` file headers) across C/C++/ASM source and header files:
+  - Public functions/macros/types: full Doxygen block on the `.h`/`.hpp` declaration (covering parameters, return/errno values, preconditions, IRQ/lock rules, and compile-time gating).
+  - `.c` implementations: keep concise internal notes on public definitions where non-obvious (avoid duplicating `.h` blocks), and full Doxygen blocks on `static` functions, file-scope variables, internal structs/enums, and macros.
+  - Skip trivial local variables inside function bodies.
 
 ## Documentation (Mandatory Before Pushing)
 
@@ -40,6 +43,7 @@
 - **Verify against code**: State only exact file paths, symbol names, types, valid ranges, return/error conventions, and compile-time flags verified in the source.
 - **Clarity & specification**: Lead with a concise mental model (how and why it works), then give the exact specification (tables, signatures, invariants) with minimal ambiguity.
 - **Sync SDK headers**: Run `make sync-sdk` whenever `kernel/include/` or `usr/include/` changes.
+- **API docs**: Keep `Doxyfile` compatible with `make docs` (`build/docs/html/index.html`) when adding new source/header directories.
 
 ## Responses
 

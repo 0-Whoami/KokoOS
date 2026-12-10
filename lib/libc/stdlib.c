@@ -1,3 +1,8 @@
+/**
+ * @file lib/libc/stdlib.c
+ * @brief Minimal standard library conversion routines for KokoOS.
+ */
+
 #include "stdlib.h"
 
 long os_strtol(const char *str, char **endptr, int base)
@@ -15,6 +20,7 @@ long os_strtol(const char *str, char **endptr, int base)
         p++;
     }
 
+    /* Auto-detect base 16 (`0x`/`0X`), base 8 (leading `'0'`), or base 10. */
     if ((base == 0 || base == 16) && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
         base = 16;
         p += 2;
@@ -26,6 +32,7 @@ long os_strtol(const char *str, char **endptr, int base)
     while (*p != '\0') {
         unsigned char c = (unsigned char)*p;
         int digit;
+        /* Fold ASCII hex letters to lowercase via bit 5 before digit range check. */
         if (c >= '0' && c <= '9') {
             digit = c - '0';
         } else if ((c | 0x20u) >= 'a' && (c | 0x20u) <= 'f') {
@@ -43,5 +50,6 @@ long os_strtol(const char *str, char **endptr, int base)
     if (endptr) {
         *endptr = (char *)p;
     }
+    /* Minimal implementation: does not clamp on signed overflow. */
     return neg ? -(long)val : (long)val;
 }

@@ -1,0 +1,58 @@
+# Doxyfile for KokoOS
+
+PROJECT_NAME           = "KokoOS"
+PROJECT_BRIEF          = "Minimal, deterministic Unix/Linux-style RTOS"
+OUTPUT_DIRECTORY       = build/docs
+CREATE_SUBDIRS         = NO
+
+OPTIMIZE_OUTPUT_FOR_C  = YES
+JAVADOC_AUTOBRIEF      = NO
+MULTILINE_CPP_IS_BRIEF = NO
+MARKDOWN_SUPPORT       = YES
+
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_CLASSES  = YES
+EXTRACT_ANON_NSPACES   = YES
+
+INPUT                  = kernel \
+                         usr \
+                         lib \
+                         fs \
+                         drivers \
+                         init \
+                         boards \
+                         apps/template/src \
+                         apps/template/sdk/standalone.c \
+                         apps/template/tests
+
+RECURSIVE              = YES
+FILE_PATTERNS          = *.c *.h *.hpp *.cpp *.S
+EXCLUDE_PATTERNS       = */build/* \
+                         */__pycache__/*
+
+EXTENSION_MAPPING      = S=C
+
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = NO
+PREDEFINED             = __attribute__(x)= \
+                         __typeof__(x)=int \
+                         _Noreturn= \
+                         restrict=
+
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+GENERATE_LATEX         = NO
+
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_NO_PARAMDOC       = YES

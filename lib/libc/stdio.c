@@ -1,28 +1,52 @@
+/**
+ * @file lib/libc/stdio.c
+ * @brief Minimal formatted I/O and standard output functions for KokoOS.
+ */
+
 #include "config_defaults.h"
 #include "stdio.h"
 #include "unistd.h"
 #include <stdint.h>
 
 #ifndef ENABLE_PRINTF_64
+/** @brief Fallback disabling 64-bit integer formatting when unconfigured. */
 #define ENABLE_PRINTF_64 0
 #endif
 
 #if ENABLE_PRINTF_64
+/** @brief Unsigned integer type used for formatted numeric conversion. */
 typedef uint64_t fmt_uint_t;
+/** @brief Signed integer type used for formatted numeric conversion. */
 typedef int64_t  fmt_sint_t;
+/** @brief Scratch buffer size in bytes for base-10/16 conversion (20 digits max + margin). */
 #define FMT_TMP_SIZE 21
 #else
+/** @brief Unsigned integer type used for formatted numeric conversion. */
 typedef uint32_t fmt_uint_t;
+/** @brief Signed integer type used for formatted numeric conversion. */
 typedef int32_t  fmt_sint_t;
+/** @brief Scratch buffer size in bytes for base-10/16 conversion (10 digits max + margin). */
 #define FMT_TMP_SIZE 11
 #endif
 
+/**
+ * @brief Bounded output cursor tracking destination writes and total length.
+ */
 typedef struct {
-    char  *buf;
-    size_t cap;
-    size_t len;
+    char  *buf; /**< Destination buffer (may be NULL to compute length only). */
+    size_t cap; /**< Total capacity of @ref buf in bytes, including NUL terminator. */
+    size_t len; /**< Total number of characters formatted so far (unclamped). */
 } fmt_out_t;
 
+/**
+ * @brief Appends a single character to the bounded output cursor.
+ *
+ * Writes @p c into @p out->buf only while space remains for the trailing NUL
+ * terminator (`out->len + 1u < out->cap`), while always incrementing `out->len`.
+ *
+ * @param out Output cursor state.
+ * @param c   Character to emit.
+ */
 static void out_char(fmt_out_t *out, char c)
 {
     if (out->buf && out->len + 1u < out->cap) {
@@ -31,6 +55,14 @@ static void out_char(fmt_out_t *out, char c)
     out->len++;
 }
 
+/**
+ * @brief Emits a NUL-terminated string with optional left-padding.
+ *
+ * @param out   Output cursor state.
+ * @param s     String to emit; substitutes `"(null)"` if @c NULL.
+ * @param width Minimum field width in characters.
+ * @param pad   Leading pad character used when @p s is shorter than @p width.
+ */
 static void out_str(fmt_out_t *out, const char *s, int width, char pad)
 {
     if (!s) {
@@ -48,6 +80,20 @@ static void out_str(fmt_out_t *out, const char *s, int width, char pad)
     }
 }
 
+/**
+ * @brief Formats an unsigned integer magnitude with optional sign and width padding.
+ *
+ * @param out   Output cursor state.
+ * @param val   Unsigned magnitude to format.
+ * @param base  Numeric radix (typically 10 or 16).
+ * @param upper Non-zero to emit uppercase hex digits (`A`-`F`), zero for lowercase.
+ * @param neg   Non-zero to prepend a `'-'` sign.
+ * @param width Minimum total field width including sign.
+ * @param pad   Padding character (`' '` or `'0'`).
+ *
+ * @note When @p neg is set and @p pad is `'0'`, the `'-'` sign is emitted before
+ *       zero-padding; otherwise space-padding precedes the sign.
+ */
 static void out_uint(fmt_out_t *out, fmt_uint_t val, unsigned base, int upper,
                      int neg, int width, char pad)
 {
@@ -77,6 +123,12 @@ static void out_uint(fmt_out_t *out, fmt_uint_t val, unsigned base, int upper,
     }
 }
 
+/**
+ * @brief Formats a pointer value as a `0x`-prefixed lowercase hexadecimal address.
+ *
+ * @param out Output cursor state.
+ * @param val Integer representation of the pointer address.
+ */
 static void out_ptr(fmt_out_t *out, uintptr_t val)
 {
     char tmp[sizeof(uintptr_t) * 2u];
@@ -142,6 +194,7 @@ int os_vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
             fmt_sint_t v = (fmt_sint_t)va_arg(args, int);
 #endif
             int neg = v < 0;
+            /* Unsigned negation avoids signed overflow on the minimum signed value. */
             fmt_uint_t uv = neg ? (0u - (fmt_uint_t)v) : (fmt_uint_t)v;
             out_uint(&out, uv, 10u, 0, neg, width, pad);
             break;
@@ -177,6 +230,7 @@ int os_vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
         }
     }
 
+    /* Always NUL-terminate non-empty destination buffers, even on truncation. */
     if (buf && size > 0) {
         size_t term = out.len < size ? out.len : size - 1u;
         buf[term] = '\0';
@@ -195,6 +249,7 @@ int os_snprintf(char *buf, size_t size, const char *fmt, ...)
 
 int os_printf(const char *fmt, ...)
 {
+    /* Fixed 256-byte stack buffer; writes beyond 255 bytes are truncated on output. */
     char line[256];
     va_list args;
     va_start(args, fmt);

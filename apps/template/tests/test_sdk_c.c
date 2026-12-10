@@ -1,3 +1,8 @@
+/**
+ * @file apps/template/tests/test_sdk_c.c
+ * @brief Standalone C SDK integration tests covering SPSC, events, IPC, devices, ioctl, and app hooks.
+ */
+
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -11,8 +16,13 @@
 #include <sys/spsc.h>
 #include <unistd.h>
 
+/** @brief Total number of failed CHECK() assertions recorded during test execution. */
 static int g_failures = 0;
 
+/**
+ * @brief Verify a test condition and record a failure if it evaluates to false.
+ * @param cond Boolean expression to evaluate.
+ */
 #define CHECK(cond)                                                          \
     do {                                                                     \
         if (!(cond)) {                                                       \
@@ -23,7 +33,9 @@ static int g_failures = 0;
 
 /* --- Compile-time layout & macro verification --- */
 
+/** @brief Small 8-slot uint32_t SPSC queue type exercising 16-bit index layout. */
 SPSC_DEFINE(spsc8_u32_t, uint32_t, 8);
+/** @brief Large 65536-byte SPSC queue type exercising 32-bit index layout. */
 SPSC_DEFINE(spsc64k_u8_t, uint8_t, 65536);
 
 _Static_assert(sizeof(spsc8_u32_t) == 4u + 8u * sizeof(uint32_t),
@@ -33,11 +45,12 @@ _Static_assert(sizeof(spsc64k_u8_t) == 8u + 65536u,
 _Static_assert(sizeof(event_flags_t) == 4u, "event_flags_t must be 4 bytes");
 _Static_assert(sizeof(event_wait_group_t) == 12u, "event_wait_group_t must be 12 bytes");
 
+/** @brief Test ioctl command numbers validating IOCTL_IO/IOW/IOR/IOWR bit encodings. */
 enum {
-    DEV_IOCTL_PING = IOCTL_IO('T', 1),
-    DEV_IOCTL_SET  = IOCTL_IOW('T', 2, uint32_t),
-    DEV_IOCTL_GET  = IOCTL_IOR('T', 3, uint32_t),
-    DEV_IOCTL_SWAP = IOCTL_IOWR('T', 4, uint32_t),
+    DEV_IOCTL_PING = IOCTL_IO('T', 1),            /**< Argument-less ping command. */
+    DEV_IOCTL_SET  = IOCTL_IOW('T', 2, uint32_t), /**< Write uint32_t value into device state. */
+    DEV_IOCTL_GET  = IOCTL_IOR('T', 3, uint32_t), /**< Read uint32_t value from device state. */
+    DEV_IOCTL_SWAP = IOCTL_IOWR('T', 4, uint32_t),/**< Swap uint32_t value with device state. */
 };
 
 _Static_assert(IOCTL_DIR(DEV_IOCTL_PING) == IOCTL_DIR_NONE &&
@@ -57,9 +70,18 @@ _Static_assert(IOCTL_DIR(DEV_IOCTL_SWAP) == IOCTL_DIR_RW &&
 
 /* --- Test devices --- */
 
+/** @brief Backing byte buffer for the simple test device. */
 static uint8_t g_simple_buf[32];
+/** @brief Number of valid bytes stored in g_simple_buf. */
 static size_t  g_simple_len = 0u;
 
+/**
+ * @brief Read bytes from the simple test device buffer.
+ * @param ctx Unused device context pointer.
+ * @param buf Destination caller buffer.
+ * @param count Maximum number of bytes to copy.
+ * @return Number of bytes copied into @p buf.
+ */
 static long simple_read(void *ctx, void *buf, size_t count)
 {
     (void)ctx;
@@ -70,6 +92,13 @@ static long simple_read(void *ctx, void *buf, size_t count)
     return (long)n;
 }
 
+/**
+ * @brief Write bytes into the simple test device buffer, replacing prior contents.
+ * @param ctx Unused device context pointer.
+ * @param buf Source data buffer.
+ * @param count Number of bytes requested to write (clamped to buffer capacity).
+ * @return Number of bytes stored in g_simple_buf.
+ */
 static long simple_write(void *ctx, const void *buf, size_t count)
 {
     (void)ctx;
@@ -83,17 +112,25 @@ static long simple_write(void *ctx, const void *buf, size_t count)
 
 DEVICE_DEFINE_SIMPLE("test-simple", simple_read, simple_write);
 
+/** @brief Per-instance context state for the stateful test-dev device. */
 typedef struct {
-    uint32_t value;
-    uint32_t pings;
-    int      opens;
-    int      closes;
-    uint8_t  data[16];
-    size_t   len;
+    uint32_t value;    /**< Register value modified by SET/GET/SWAP ioctls. */
+    uint32_t pings;    /**< Count of DEV_IOCTL_PING requests handled. */
+    int      opens;    /**< Number of dev_open() calls. */
+    int      closes;   /**< Number of dev_close() calls. */
+    uint8_t  data[16]; /**< Backing buffer for read/write operations. */
+    size_t   len;      /**< Current valid byte count in @ref data. */
 } test_dev_ctx_t;
 
+/** @brief Global context instance bound to /dev/test-dev. */
 static test_dev_ctx_t g_dev_ctx = { 0 };
 
+/**
+ * @brief Open handler for /dev/test-dev; increments open counter.
+ * @param ctx Pointer to test_dev_ctx_t instance.
+ * @param flags Unused open flags.
+ * @return 0 on success.
+ */
 static int dev_open(void *ctx, int flags)
 {
     (void)flags;
@@ -102,6 +139,11 @@ static int dev_open(void *ctx, int flags)
     return 0;
 }
 
+/**
+ * @brief Close handler for /dev/test-dev; increments close counter.
+ * @param ctx Pointer to test_dev_ctx_t instance.
+ * @return 0 on success.
+ */
 static int dev_close(void *ctx)
 {
     test_dev_ctx_t *c = (test_dev_ctx_t *)ctx;
@@ -109,6 +151,13 @@ static int dev_close(void *ctx)
     return 0;
 }
 
+/**
+ * @brief Read handler for /dev/test-dev.
+ * @param ctx Pointer to test_dev_ctx_t instance.
+ * @param buf Destination buffer.
+ * @param count Maximum bytes to copy.
+ * @return Number of bytes copied.
+ */
 static long dev_read(void *ctx, void *buf, size_t count)
 {
     test_dev_ctx_t *c = (test_dev_ctx_t *)ctx;
@@ -119,6 +168,13 @@ static long dev_read(void *ctx, void *buf, size_t count)
     return (long)n;
 }
 
+/**
+ * @brief Write handler for /dev/test-dev.
+ * @param ctx Pointer to test_dev_ctx_t instance.
+ * @param buf Source data buffer.
+ * @param count Number of bytes to write (clamped to 16 bytes).
+ * @return Number of bytes written.
+ */
 static long dev_write(void *ctx, const void *buf, size_t count)
 {
     test_dev_ctx_t *c = (test_dev_ctx_t *)ctx;
@@ -130,6 +186,14 @@ static long dev_write(void *ctx, const void *buf, size_t count)
     return (long)n;
 }
 
+/**
+ * @brief Ioctl handler for /dev/test-dev supporting PING, SET, GET, and SWAP.
+ * @param ctx Pointer to test_dev_ctx_t instance.
+ * @param req Encoded ioctl request code.
+ * @param arg Optional pointer to uint32_t argument depending on @p req.
+ * @retval 0 Command executed successfully.
+ * @retval -EINVAL Unsupported @p req command.
+ */
 static int dev_ioctl(void *ctx, unsigned long req, void *arg)
 {
     test_dev_ctx_t *c = (test_dev_ctx_t *)ctx;
@@ -163,31 +227,55 @@ DEVICE_DEFINE_WITH_OPS("test-dev", &g_dev_ctx,
 
 /* --- Lifecycle hooks & secondary app entries --- */
 
+/** @brief Invocation count for test_on_init(). */
 static int      g_init_called    = 0;
+/** @brief Invocation count for test_stopped_hook(). */
 static int      g_stopped_called = 0;
+/** @brief Invocation count for test_on_event(). */
 static int      g_event_count    = 0;
+/** @brief Most recent event code observed by test_on_event(). */
 static uint32_t g_last_event     = 0u;
+/** @brief Most recent payload pointer observed by test_on_event(). */
 static void    *g_last_ev_data   = NULL;
+/** @brief Invocation count for test_on_sleep(). */
 static int      g_sleep_called   = 0;
+/** @brief Invocation count for test_on_wake(). */
 static int      g_wake_called    = 0;
+/** @brief Argument count observed by test_cmd_entry(). */
 static int      g_cmd_argc       = 0;
 
+/**
+ * @brief Application init hook under test; increments g_init_called.
+ * @return 0 on success.
+ */
 static int test_on_init(void)
 {
     g_init_called++;
     return 0;
 }
 
+/**
+ * @brief Primary entry exit hook exercised when test_c_main() returns.
+ */
 static void test_primary_stop(void)
 {
     /* Executed after main returns via __wrap_main */
 }
 
+/**
+ * @brief Exit hook bound to the "test-stopped" entry; increments g_stopped_called.
+ */
 static void test_stopped_hook(void)
 {
     g_stopped_called++;
 }
 
+/**
+ * @brief Event hook under test; records event metadata and returns 123 for event 0x55.
+ * @param event Broadcast event identifier.
+ * @param data Broadcast event payload pointer.
+ * @return 123 when @p event == 0x55u, otherwise 0.
+ */
 static int test_on_event(uint32_t event, void *data)
 {
     g_event_count++;
@@ -196,16 +284,29 @@ static int test_on_event(uint32_t event, void *data)
     return (event == 0x55u) ? 123 : 0;
 }
 
+/**
+ * @brief Idle-sleep hook under test; increments g_sleep_called.
+ */
 static void test_on_sleep(void)
 {
     g_sleep_called++;
 }
 
+/**
+ * @brief Idle-wake hook under test; increments g_wake_called.
+ */
 static void test_on_wake(void)
 {
     g_wake_called++;
 }
 
+/**
+ * @brief Secondary command entry point used to test app_spawn() argument passing and return codes.
+ * @param argc Argument count.
+ * @param argv Argument vector.
+ * @retval 7 When @p argc >= 2 and @p argv[1] equals "ok".
+ * @retval 1 Otherwise.
+ */
 static int test_cmd_entry(int argc, char **argv)
 {
     g_cmd_argc = argc;
@@ -215,6 +316,12 @@ static int test_cmd_entry(int argc, char **argv)
     return 1;
 }
 
+/**
+ * @brief Secondary command entry point used to verify ENTRY_ON_EXIT hook invocation.
+ * @param argc Unused argument count.
+ * @param argv Unused argument vector.
+ * @return 0 always.
+ */
 static int test_stopped_entry(int argc, char **argv)
 {
     (void)argc;
@@ -224,6 +331,9 @@ static int test_stopped_entry(int argc, char **argv)
 
 /* --- SPSC tests --- */
 
+/**
+ * @brief Test typed SPSC queue operations, zero-copy slots, reset, and byte-ring wraparound.
+ */
 static void test_spsc(void)
 {
     spsc8_u32_t q = SPSC_INIT;
@@ -312,11 +422,17 @@ static void test_spsc(void)
 
 /* --- Event flags & wait group tests --- */
 
+/** @brief Shared argument passed to event_flags_worker() and wait_group_worker(). */
 typedef struct {
-    event_flags_t      *ev;
-    event_wait_group_t *wg;
+    event_flags_t      *ev; /**< Target event flags object. */
+    event_wait_group_t *wg; /**< Target event wait group object. */
 } event_worker_arg_t;
 
+/**
+ * @brief Worker thread setting event flags 0x01 and 0x02 across a cooperative yield.
+ * @param raw Pointer to event_worker_arg_t.
+ * @return NULL always.
+ */
 static void *event_flags_worker(void *raw)
 {
     event_worker_arg_t *a = (event_worker_arg_t *)raw;
@@ -326,6 +442,11 @@ static void *event_flags_worker(void *raw)
     return NULL;
 }
 
+/**
+ * @brief Worker thread setting wait-group flags 0x10, 0x01, and 0x02 across yields.
+ * @param raw Pointer to event_worker_arg_t.
+ * @return NULL always.
+ */
 static void *wait_group_worker(void *raw)
 {
     event_worker_arg_t *a = (event_worker_arg_t *)raw;
@@ -337,6 +458,9 @@ static void *wait_group_worker(void *raw)
     return NULL;
 }
 
+/**
+ * @brief Test atomic event_flags_t and blocking event_wait_group_t operations.
+ */
 static void test_events(void)
 {
     event_flags_t ev = EVENT_FLAGS_INIT;
@@ -378,9 +502,16 @@ static void test_events(void)
 
 /* --- IPC message channel tests --- */
 
+/** @brief Four-slot lock-free message channel type carrying uint32_t payloads. */
 MSG_CHANNEL_DEFINE(test_msg_chan_t, uint32_t, 4);
+/** @brief Four-slot condvar-synchronized message channel type carrying uint32_t payloads. */
 MSG_COND_CHANNEL_DEFINE(test_cond_chan_t, uint32_t, 4);
 
+/**
+ * @brief Producer thread sending 16 sequential multiples of 10 over test_msg_chan_t.
+ * @param raw Pointer to test_msg_chan_t.
+ * @return NULL always.
+ */
 static void *ipc_producer(void *raw)
 {
     test_msg_chan_t *ch = (test_msg_chan_t *)raw;
@@ -390,6 +521,11 @@ static void *ipc_producer(void *raw)
     return NULL;
 }
 
+/**
+ * @brief Producer thread sending 12 sequential messages over test_cond_chan_t.
+ * @param raw Pointer to test_cond_chan_t.
+ * @return NULL always.
+ */
 static void *ipc_cond_producer(void *raw)
 {
     test_cond_chan_t *ch = (test_cond_chan_t *)raw;
@@ -399,6 +535,9 @@ static void *ipc_cond_producer(void *raw)
     return NULL;
 }
 
+/**
+ * @brief Test zero-copy and blocking IPC message channels (lock-free and condvar variants).
+ */
 static void test_ipc(void)
 {
     test_msg_chan_t ch = MSG_CHANNEL_INIT;
@@ -446,6 +585,9 @@ static void test_ipc(void)
 
 /* --- Device & ioctl tests --- */
 
+/**
+ * @brief Test device discovery, open/read/write/close, and ioctl dispatch on test devices.
+ */
 static void test_devices(void)
 {
     CHECK(device_find("test-simple") != NULL);
@@ -495,6 +637,9 @@ static void test_devices(void)
 
 /* --- App lifecycle, spawn, event, and sleep/wake hook tests --- */
 
+/**
+ * @brief Test app discovery, app_spawn(), exit hooks, event broadcast, and sleep/wake hooks.
+ */
 static void test_apps_and_hooks(void)
 {
     CHECK(g_init_called == 1);
@@ -502,8 +647,39 @@ static void test_apps_and_hooks(void)
     CHECK(app_find("test-cmd") != NULL);
     CHECK(app_find("test-stopped") != NULL);
 
+    const app_entry_t *svc = app_find("test-service-meta");
+    CHECK(svc != NULL);
+    if (svc) {
+        CHECK(svc->entry == NULL);
+        CHECK(svc->tcb == NULL);
+        CHECK(svc->stack == NULL);
+        CHECK(svc->stack_size == 0u);
+        CHECK((svc->roles & APP_ROLE_SERVICE) != 0u);
+    }
+    CHECK(app_spawn("test-service-meta", 0, NULL, NULL) == -1);
+
     const app_entry_t *entries[8];
-    CHECK(app_list(entries, 8u) >= 3u);
+    CHECK(app_list(entries, 8u) >= 4u);
+
+    const app_entry_t *launchable[8];
+    size_t launch_total = app_list_launchable(launchable, 8u);
+    CHECK(launch_total >= 1u);
+    CHECK(app_list_launchable(NULL, 0u) == launch_total);
+    int found_test_c = 0;
+    int found_excluded = 0;
+    size_t n_check = (launch_total < 8u) ? launch_total : 8u;
+    for (size_t i = 0u; i < n_check; i++) {
+        if (strcmp(launchable[i]->name, "test-c") == 0) {
+            found_test_c = 1;
+        }
+        if (strcmp(launchable[i]->name, "test-cmd") == 0 ||
+            strcmp(launchable[i]->name, "test-stopped") == 0 ||
+            strcmp(launchable[i]->name, "test-service-meta") == 0) {
+            found_excluded = 1;
+        }
+    }
+    CHECK(found_test_c == 1);
+    CHECK(found_excluded == 0);
 
     pthread_t tid = 0;
     char *cmd_argv[] = { "test-cmd", "ok", NULL };
@@ -525,6 +701,13 @@ static void test_apps_and_hooks(void)
     CHECK(g_sleep_called >= 1 && g_wake_called >= 1);
 }
 
+/**
+ * @brief Primary entry point running all C SDK integration test suites.
+ * @param argc Unused argument count.
+ * @param argv Unused argument vector.
+ * @retval 0 All tests passed.
+ * @retval 1 One or more CHECK() assertions failed.
+ */
 static int test_c_main(int argc, char **argv)
 {
     (void)argc;
@@ -544,9 +727,10 @@ static int test_c_main(int argc, char **argv)
     return 0;
 }
 
-APP_DEFINE("test-c", test_c_main, APP_ROLE_ONESHOT | APP_ROLE_SERVICE, 8, DEFAULT_STACK_SIZE);
+APP_DEFINE("test-c", test_c_main, APP_ROLE_ONESHOT | APP_ROLE_SERVICE | APP_ROLE_APP, 8, DEFAULT_STACK_SIZE);
 ENTRY_DEFINE(cmd, "test-cmd", test_cmd_entry, APP_ROLE_COMMAND, 12, DEFAULT_STACK_SIZE);
 ENTRY_DEFINE(stopped, "test-stopped", test_stopped_entry, APP_ROLE_COMMAND, 12, DEFAULT_STACK_SIZE);
+SERVICE_DEFINE(svc_meta, "test-service-meta", APP_ROLE_SERVICE);
 
 APP_ON_INIT(test_on_init);
 APP_ON_EXIT(test_primary_stop);

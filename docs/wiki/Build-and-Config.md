@@ -15,6 +15,8 @@ KokoOS uses a portable root `Makefile` with **zero mandatory Python** and **zero
 | `make run`             | Runs `all` and executes `./build/host/os`. Errors if `CPU_ARCH != host`.                                                                                                                                  |
 | `make sync-sdk`        | Copies `kernel/include/`, `usr/include/`, and `build/<target>/config_include/config.h` into `apps/template/sdk/include/`.                                                                                 |
 | `make size`            | Builds `libkernel.a`, `libos.a`, and `init/main.o`, prints per-object section sizes via `$(SIZE)`, and also runs `$(SIZE) $(OUT_BIN)` if linked.                                                          |
+| `make stack-usage`     | Compiles C sources with `-fstack-usage -fcallgraph-info=su` into `build/<target>/stack_usage/` and runs `tools/stack_usage.py` to estimate call-chain stack bounds and warn on indirect/dynamic/external/cyclic paths. |
+| `make docs`            | Runs `doxygen Doxyfile` to generate HTML API & internal documentation under `build/docs/html/index.html`.                                                                                                |
 | `make clean`           | Removes `build/` and `compile_commands.json`.                                                                                                                                                             |
 
 ### Top-Level Variables
@@ -39,7 +41,7 @@ Every board defines `?=` defaults in `boards/<target>/config.mk`. Because they u
 make run MAX_TASKS=16 MAX_DYNAMIC_TASKS=0 ENABLE_SLEEP_HOOKS=0
 ```
 
-`Makefile` writes all 22 `CONFIG_KEYS` into `build/<target>/config_include/config.h` using GNU Make's built-in `$(file ...)` and compares against the existing file (`cmp -s`) so unchanged headers do not trigger unnecessary rebuilds.
+`Makefile` writes all 26 `CONFIG_KEYS` into `build/<target>/config_include/config.h` using GNU Make's built-in `$(file ...)` and compares against the existing file (`cmp -s`) so unchanged headers do not trigger unnecessary rebuilds.
 
 If `config.h` is ever omitted (e.g., standalone kernel compilation), `kernel/include/config_defaults.h` provides safe fallbacks and enforces compile-time invariants via `_Static_assert`.
 
@@ -67,10 +69,14 @@ If `config.h` is ever omitted (e.g., standalone kernel compilation), `kernel/inc
 | `ENABLE_TASK_JOIN`       | `1`            | `1`                    | `1`                       | `1` enables `sched_task_join()` / `pthread_join()` and `joiner`/`exit_value`; `0` omits them and returns `ENOSYS`.        |
 | `ENABLE_TASK_ERRNO`      | `1`            | `1`                    | `1`                       | `1` stores per-task `task_errno` in `task_t`; `0` omits it and routes `errno_location()` to shared `boot_errno`.          |
 | `ENABLE_CONDVAR`         | `1`            | `1`                    | `1`                       | `1` compiles `pthread_cond_*`, `event_wait_group_t`, and `MSG_COND_CHANNEL_*`; `0` omits them completely.                 |
+| `ENABLE_STACK_GUARD`     | `0`            | `0`                    | `0`                       | `1` adds `stack_base` to `task_t`, writes/checks `0xA5A55A5Au` stack canary, and calls `sched_on_stack_overflow()`.    |
+| `MAX_SPAWN_SLOTS`        | `4`            | `4`                    | `4`                       | Concurrent `app_spawn()` argument handoff slots (`spawn_slots[]`); `0` strips `spawn_slots[]` & `spawn_entry_runner()`. **Invariant:** `MAX_SPAWN_SLOTS >= 0`. |
 | `HAS_FPU`                | `0`            | `1`                    | `0`                       | Enables FPU context save/restore on targets with hardware FPU.                                                            |
+| `HAS_MPU`                | `0`            | `0`                    | `0`                       | `1` aligns stacks to `32` B and enables ARMv7E-M `MemManage_Handler` + region-7 32-byte No-Access stack guard. **Invariant:** `!(HAS_MPU && TARGET_HOST)`. |
 | `HAS_DMA`                | `0`            | `0`                    | `0`                       | `1` routes `accel_copy()` to `arch_accel_copy()`; `0` uses `__builtin_memcpy`.                                            |
 | `HAS_DSP`                | `0`            | `1`                    | `0`                       | `1` routes `accel_dot_i16()` to ARM `smlad` (when `TARGET_ARMV7EM=1`).                                                    |
 | `HAS_CRC`                | `0`            | `0`                    | `0`                       | `1` routes `accel_crc32()` to `arch_accel_crc32()`; `0` uses inline software CRC-32.                                      |
+| `KERNEL_IRQ_PRIO`        | `0x80`         | `0x80`                 | `0x80u`                   | ARMv7E-M `BASEPRI` threshold masked by `arch_irq_lock()` / `PendSV_Handler`. **Invariant:** `0x10 <= KERNEL_IRQ_PRIO <= 0xE0` and `(KERNEL_IRQ_PRIO & 0x0F) == 0`. |
 
 ---
 
