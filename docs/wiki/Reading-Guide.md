@@ -19,12 +19,12 @@ Start here to see how targets, headers, and ELF sections are wired together.
 
 | Order | File                                                        | What to Look For                                                                                                                                                                                                                                                                                             |
 | ----- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1     | `Makefile`                                                  | `CONFIG_KEYS` -> `config.h` generation; isolated include paths (`KRN_FLAGS` for `kernel/`, `INC_FLAGS` for OS/apps, `HAL_CFLAGS` for host HAL); `APP_RULE` and `objcopy --redefine-sym main=app_<name>_main`; `-Wl,--whole-archive` linking of apps and `libos.a`.                                           |
-| 2     | `boards/host/config.mk` & `boards/armv7em_qemu/config.mk`   | Board toolchain (`CC`, `CFLAGS`, `LDFLAGS`, `LDSCRIPT`) and `?=` defaults for all 16 `CONFIG_KEYS`.                                                                                                                                                                                                          |
-| 3     | `boards/host/sections.ld` & `boards/armv7em_qemu/memory.ld` | `KEEP(*(.init_1..3))`, `KEEP(*(.devices))`, `KEEP(*(.apps))`, and their `__start_*` / `__stop_*` boundary symbols.                                                                                                                                                                                           |
-| 4     | `kernel/include/config_defaults.h`                          | Fallback defaults when `config.h` is absent, plus `_Static_assert` checks (`MAX_PRIORITIES` in `[2, 32]`, `MAX_TASKS >= 2`, `TICK_HZ >= 1`, `DEFAULT_STACK_SIZE >= 512`).                                                                                                                                    |
+| 1     | `Makefile`                                                  | `CONFIG_KEYS` (22 keys) -> `config.h` generation; `size` target; isolated include paths (`KRN_FLAGS` for `kernel/`, `INC_FLAGS` for OS/apps, `HAL_CFLAGS` for host HAL); `APP_RULE` and `objcopy --redefine-sym main=app_<name>_main`; `-Wl,--whole-archive` linking of apps and `libos.a`.               |
+| 2     | `boards/host/config.mk` & `boards/armv7em_qemu/config.mk`   | Board toolchain (`CC`, `CFLAGS`, `LDFLAGS`, `LDSCRIPT`, `SIZE`) and `?=` defaults for all 22 `CONFIG_KEYS`.                                                                                                                                                                                                  |
+| 3     | `boards/host/sections.ld` & `boards/armv7em_qemu/memory.ld` | `KEEP()` and `__start_*` / `__stop_*` boundaries for `.init_1..3`, `.devices`, `.apps`, `.app_init`, `.app_exit`, `.app_event`, `.app_sleep`, `.app_wake`, `.bss.app_tcbs`, and `.bss.app_stacks`. |
+| 4     | `kernel/include/config_defaults.h`                          | Fallback defaults when `config.h` is absent, plus `_Static_assert` checks (`MAX_PRIORITIES` in `[2, 32]`, `MAX_TASKS` in `[2, 254]`, `MAX_DYNAMIC_TASKS` in `[0, MAX_TASKS - 1]`, `TICK_HZ >= 1`, `DEFAULT_STACK_SIZE >= 512`, `IDLE_STACK_SIZE >= 256`).                                                    |
 
-**Checkpoint:** You should understand how a `make` CLI override becomes a `#define` in `config.h` and why `--whole-archive` is required for `.apps` and `.devices`.
+**Checkpoint:** You should understand how a `make` CLI override becomes a `#define` in `config.h` and why `--whole-archive` is required for `.apps`, `.app_*`, and `.devices`.
 
 ---
 
@@ -34,14 +34,14 @@ Trace how the system boots from reset/`main` into the scheduler without any hard
 
 5. **`boards/armv7em_qemu/startup.c`** — `isr_vector` (`_estack`, `Reset_Handler`, `PendSV_Handler`, `SysTick_Handler`) and `Reset_Handler` (copies `.data`, zeros `.bss`, calls `os_boot()`).
 6. **`usr/include/sys/init.h`** — `INIT_ARCH` (`.init_1`), `INIT_DRIVER` (`.init_2`), `INIT_FS` (`.init_3`).
-7. **`usr/include/sys/app.h`** — `app_entry_t`, `APP_ROLE_*` bitmasks, `ENTRY_DEFINE(...)`, `APP_DEFINE(...)`, and compile-time hook gating.
+7. **`usr/include/sys/app.h` & `usr/include/sys/app.hpp`** — Compact `app_entry_t`, `APP_ROLE_*` bitmasks, `ENTRY_DEFINE*` / `APP_DEFINE*` (emitting `.bss.app_tcbs`, `.bss.app_stacks`, `.apps`), opt-in `APP_ON_INIT`/`APP_ON_EXIT`/`ENTRY_ON_EXIT`/`APP_ON_EVENT`/`APP_ON_SLEEP`/`APP_ON_WAKE` hooks, and C++23 `os::*` wrappers.
 8. **`init/main.c`** — `os_boot()` execution order:
    1. `sched_init()`
    2. `run_init_range()` for `.init_1`, `.init_2`, `.init_3`
-   3. `on_init` hooks (`#if ENABLE_APP_HOOKS`)
-   4. `app_spawn()` for `APP_ROLE_DAEMON | APP_ROLE_ONESHOT`
+   3. `.app_init` hooks (`#if ENABLE_APP_HOOKS`)
+   4. `sched_task_create_static()` for `APP_ROLE_DAEMON | APP_ROLE_ONESHOT` entries
    5. `sched_start()`
-      Also inspect `app_thread_runner()`, `app_broadcast_event()`, and `sched_on_sleep_enter()` / `sched_on_sleep_exit()`.
+      Also inspect `boot_entry_runner()`, `spawn_entry_runner()`, `run_stop_hooks()`, `app_spawn()` (`spawn_slots[MAX_SPAWN_SLOTS]`), `app_broadcast_event()`, and `sched_on_sleep_enter()` / `sched_on_sleep_exit()`.
 
 **Checkpoint:** You should be able to trace every function that executes between power-on (or `./build/host/os`) and the first user thread running.
 
@@ -52,25 +52,26 @@ Trace how the system boots from reset/`main` into the scheduler without any hard
 Read the kernel in interface-then-implementation order:
 
 1. **`kernel/include/arch.h`** — The HAL contract (`arch_init`, `arch_stack_init`, `arch_start_first_task`, `arch_switch_context`, `arch_yield`, `arch_irq_lock`/`unlock`, `arch_idle_sleep`, `arch_tick_now`).
-2. **`kernel/include/sched.h` & `kernel/src/sched.c`** — `task_t`, `task_state_t`, static task/stack pools, 32-bit `ready_mask` O(1) scheduler (`0` = highest, `MAX_PRIORITIES - 1` = idle), tickless delta sleep list, wait queues (`sched_wait_*`), `sched_tick_isr()`, and `sched_set_priority()`.
-3. **`kernel/include/pthread.h` & `kernel/src/pthread.c`** — `pthread_create`, `pthread_join`, `pthread_detach`, mutexes (`MUTEX_PRIORITY_INHERIT`), and condition variables.
-4. **`kernel/include/errno.h`** — Per-task `errno` via `(*errno_location())`.
+2. **`kernel/include/sched.h` & `kernel/src/sched.c`** — Compact `task_t` (`uint8_t` slot indices, `TASK_NONE = 0xFFu`, `arg`/`exit_value` union), `task_slots[MAX_TASKS]`, `idle_task` + `idle_stack[IDLE_STACK_SIZE]`, opt-in `dyn_tasks[MAX_DYNAMIC_TASKS]` + `default_stacks[][]`, `sched_task_create_static()`, `sched_task()`, 32-bit `ready_mask` O(1) scheduler (`0` = highest, `MAX_PRIORITIES - 1` = idle), tickless delta sleep list, wait queues (`sched_wait_*`), `sched_tick_isr()`, and `sched_set_priority()`.
+3. **`kernel/include/pthread.h` & `kernel/src/pthread.c`** — `pthread_create`, `pthread_join` (`ENABLE_TASK_JOIN`), `pthread_detach`, 5-byte `pthread_mutex_t` (`MUTEX_PRIORITY_INHERIT`), and 2-byte `pthread_cond_t` (`ENABLE_CONDVAR`).
+4. **`kernel/include/errno.h`** — Per-task `errno` via `(*errno_location())` (`ENABLE_TASK_ERRNO`).
 5. **`kernel/include/accel.h`** — Compile-time `HAS_CRC`, `HAS_DMA`, and `HAS_DSP` (`smlad`) vs. scalar fallbacks.
 6. **Architecture Backends**:
    - `kernel/arch/host/arch.c` — Linux host simulation using `<ucontext.h>` and monotonic clock syscalls.
    - `kernel/arch/arm/armv7em/arch.c` & `kernel/arch/arm/armv7em/context.S` — Cortex-M4 SysTick, PendSV, and assembly context switch.
-7. **`kernel/tests/test_kernel.c`** — Standalone verification of task creation, priority preemption, mutex priority inheritance, condvars, and sleep/wake.
+7. **`kernel/tests/test_kernel.c`** — Standalone verification of task creation, static TCBs, priority preemption, mutex priority inheritance, condvars, and sleep/wake.
 
   **Checkpoint:** You should understand how a `pthread_mutex_lock` blocks a task on a wait queue, boosts the owner's priority if `MUTEX_PRIORITY_INHERIT=1`, and triggers a reschedule.
 
 ---
 
-## Phase 4: VFS, Device Drivers & Freestanding Libc
+## Phase 4: VFS, Device Drivers, IPC & Freestanding Libc
 
-5. **`usr/include/sys/device.h`** — `file_ops_t`, `device_t`, and `DEVICE_DEFINE(...)` (`.devices` section).
-6. **`fs/file.c`** — `fs_init()` (`INIT_FS`) binding fd `0..2` to `"tty0"`, static `fd_table[MAX_FILES]`, `sys_open`/`sys_read`/`sys_write`/`sys_close`/`sys_ioctl`, `sys_sleep`/`sys_usleep`, and `!TARGET_HOST` symbol aliases.
-7. **`drivers/tty.c` & `drivers/tty_host.c`** — `/dev/tty0` driver (host `SYS_read`/`SYS_write` bridge vs. ARM `UART0_DR`/`UART0_FR`).
-8. **`usr/include/{unistd.h,fcntl.h,sys/ioctl.h,stdio.h,stdlib.h,string.h}` & `lib/libc/`** — Zero-heap `os_memcpy`, `os_vsnprintf`, `os_strtol`, etc.
+5. **`usr/include/sys/device.h` & `usr/include/sys/ioctl.h`** — `file_ops_t`, `device_t`, `DEVICE_DEFINE` / `DEVICE_DEFINE_WITH_OPS` / `DEVICE_DEFINE_SIMPLE` / `DEVICE_OPS`, and `IOCTL_*` / `ioctl_call`.
+6. **`fs/file.c`** — `fs_init()` (`INIT_FS`) binding fd `0..2` to `"tty0"`, static `fd_table[MAX_FILES]` vs. `MAX_FILES == 0` zero-RAM mode, `sys_open`/`sys_read`/`sys_write`/`sys_close`/`sys_ioctl`, `sys_sleep`/`sys_usleep`, and `!TARGET_HOST` symbol aliases.
+7. **`drivers/tty.c` & `drivers/tty_host.c`** — `/dev/tty0` driver using `DEVICE_DEFINE_SIMPLE` (host `SYS_read`/`SYS_write` bridge vs. ARM `UART0_DR`/`UART0_FR`).
+8. **`usr/include/{unistd.h,fcntl.h,stdio.h,stdlib.h,string.h}` & `lib/libc/`** — Zero-heap `os_memcpy`, `os_vsnprintf` (`ENABLE_PRINTF_64`), `os_strtol`, etc.
+9. **`usr/include/sys/{spsc.h,event.h,ipc.h}`** — Compile-time typed SPSC rings (`SPSC_DEFINE`, `spsc_ring_t`), 4-byte `event_flags_t` / 12-byte `event_wait_group_t`, and `MSG_CHANNEL_DEFINE` / `MSG_COND_CHANNEL_DEFINE`.
 
 **Checkpoint:** You should know how `printf(...)` in an app reaches `STDOUT_FILENO` -> `sys_write(1, ...)` -> `tty_write()` -> `UART0_DR` (ARM) or `SYS_write` (host).
 
@@ -78,8 +79,8 @@ Read the kernel in interface-then-implementation order:
 
 ## Phase 5: Applications & Standalone SDK
 
-3. **`apps/template/src/main.c`** — Reference multi-entry app (`APP_DEFINE` + `ENTRY_DEFINE` for `ONESHOT | SERVICE`, `DAEMON`, `COMMAND`, plus all hooks and `/dev/tty0` I/O).
-4. **`apps/template/Makefile` & `apps/template/sdk/standalone.c`** — How `STANDALONE=0` (OS build) vs. `STANDALONE=1` (standalone host build) works.
+3. **`apps/template/Makefile` & `apps/template/sdk/standalone.{c,ld}`** — How `STANDALONE=0` (OS build) vs. `STANDALONE=1` (standalone host build with `ucontext` threads, 5B mutex / 2B condvar ABI, weak section boundaries, and optional `standalone.ld`) works.
+4. **`usr/include/sys/app.h` & `usr/include/sys/app.hpp`** — Authoritative C23 and C++23 entry, hook, RAII, and IPC definitions.
 
 ---
 

@@ -1,6 +1,21 @@
+#include "config_defaults.h"
 #include "stdio.h"
 #include "unistd.h"
 #include <stdint.h>
+
+#ifndef ENABLE_PRINTF_64
+#define ENABLE_PRINTF_64 0
+#endif
+
+#if ENABLE_PRINTF_64
+typedef uint64_t fmt_uint_t;
+typedef int64_t  fmt_sint_t;
+#define FMT_TMP_SIZE 21
+#else
+typedef uint32_t fmt_uint_t;
+typedef int32_t  fmt_sint_t;
+#define FMT_TMP_SIZE 11
+#endif
 
 typedef struct {
     char  *buf;
@@ -33,23 +48,18 @@ static void out_str(fmt_out_t *out, const char *s, int width, char pad)
     }
 }
 
-static void out_uint(fmt_out_t *out, uint64_t val, unsigned base, int upper,
+static void out_uint(fmt_out_t *out, fmt_uint_t val, unsigned base, int upper,
                      int neg, int width, char pad)
 {
-    static const char lower_hex[] = "0123456789abcdef";
-    static const char upper_hex[] = "0123456789ABCDEF";
-    const char *digits = upper ? upper_hex : lower_hex;
-
-    char tmp[24];
+    char tmp[FMT_TMP_SIZE];
     int idx = 0;
-    if (val == 0) {
-        tmp[idx++] = '0';
-    } else {
-        while (val > 0) {
-            tmp[idx++] = digits[val % base];
-            val /= base;
-        }
-    }
+    const char hex_a = upper ? 'A' : 'a';
+
+    do {
+        unsigned d = (unsigned)(val % base);
+        tmp[idx++] = (char)(d < 10u ? '0' + d : hex_a + (d - 10u));
+        val /= base;
+    } while (val > 0);
 
     int total = idx + (neg ? 1 : 0);
     if (neg && pad == '0') {
@@ -62,6 +72,23 @@ static void out_uint(fmt_out_t *out, uint64_t val, unsigned base, int upper,
     if (neg) {
         out_char(out, '-');
     }
+    while (idx > 0) {
+        out_char(out, tmp[--idx]);
+    }
+}
+
+static void out_ptr(fmt_out_t *out, uintptr_t val)
+{
+    char tmp[sizeof(uintptr_t) * 2u];
+    unsigned idx = 0;
+
+    out_char(out, '0');
+    out_char(out, 'x');
+    do {
+        unsigned d = (unsigned)(val & 0xFu);
+        tmp[idx++] = (char)(d < 10u ? '0' + d : 'a' + (d - 10u));
+        val >>= 4;
+    } while (val > 0);
     while (idx > 0) {
         out_char(out, tmp[--idx]);
     }
@@ -90,11 +117,13 @@ int os_vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
             fmt++;
         }
 
-        int is_long = 0;
-        if (*fmt == 'l') {
-            is_long = 1;
+#if ENABLE_PRINTF_64
+        int long_cnt = 0;
+        while (*fmt == 'l' && long_cnt < 2) {
+            long_cnt++;
             fmt++;
         }
+#endif
 
         switch (*fmt) {
         case 'c':
@@ -105,31 +134,34 @@ int os_vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
             break;
         case 'd':
         case 'i': {
-            int64_t v = is_long ? va_arg(args, long) : (int64_t)va_arg(args, int);
+#if ENABLE_PRINTF_64
+            fmt_sint_t v = (long_cnt == 2) ? (fmt_sint_t)va_arg(args, long long)
+                         : (long_cnt == 1) ? (fmt_sint_t)va_arg(args, long)
+                                           : (fmt_sint_t)va_arg(args, int);
+#else
+            fmt_sint_t v = (fmt_sint_t)va_arg(args, int);
+#endif
             int neg = v < 0;
-            uint64_t uv = neg ? (uint64_t)(-v) : (uint64_t)v;
+            fmt_uint_t uv = neg ? (0u - (fmt_uint_t)v) : (fmt_uint_t)v;
             out_uint(&out, uv, 10u, 0, neg, width, pad);
             break;
         }
-        case 'u': {
-            uint64_t v = is_long ? va_arg(args, unsigned long)
-                                 : (uint64_t)va_arg(args, unsigned int);
-            out_uint(&out, v, 10u, 0, 0, width, pad);
-            break;
-        }
+        case 'u':
         case 'x':
         case 'X': {
-            uint64_t v = is_long ? va_arg(args, unsigned long)
-                                 : (uint64_t)va_arg(args, unsigned int);
-            out_uint(&out, v, 16u, *fmt == 'X', 0, width, pad);
+#if ENABLE_PRINTF_64
+            fmt_uint_t v = (long_cnt == 2) ? (fmt_uint_t)va_arg(args, unsigned long long)
+                         : (long_cnt == 1) ? (fmt_uint_t)va_arg(args, unsigned long)
+                                           : (fmt_uint_t)va_arg(args, unsigned int);
+#else
+            fmt_uint_t v = (fmt_uint_t)va_arg(args, unsigned int);
+#endif
+            out_uint(&out, v, (*fmt == 'u') ? 10u : 16u, *fmt == 'X', 0, width, pad);
             break;
         }
-        case 'p': {
-            uintptr_t p = (uintptr_t)va_arg(args, void *);
-            out_str(&out, "0x", 0, ' ');
-            out_uint(&out, (uint64_t)p, 16u, 0, 0, 0, '0');
+        case 'p':
+            out_ptr(&out, (uintptr_t)va_arg(args, void *));
             break;
-        }
         case '%':
             out_char(&out, '%');
             break;
@@ -176,5 +208,5 @@ int os_printf(const char *fmt, ...)
 
 int os_puts(const char *s)
 {
-    return os_printf("%s\n", s ? s : "(null)");
+    return os_printf("%s\n", s);
 }

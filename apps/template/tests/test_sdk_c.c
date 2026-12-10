@@ -1,0 +1,556 @@
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/app.h>
+#include <sys/device.h>
+#include <sys/event.h>
+#include <sys/ioctl.h>
+#include <sys/ipc.h>
+#include <sys/spsc.h>
+#include <unistd.h>
+
+static int g_failures = 0;
+
+#define CHECK(cond)                                                          \
+    do {                                                                     \
+        if (!(cond)) {                                                       \
+            printf("[FAIL] %s:%d: %s\n", __FILE__, __LINE__, #cond);         \
+            g_failures++;                                                    \
+        }                                                                    \
+    } while (0)
+
+/* --- Compile-time layout & macro verification --- */
+
+SPSC_DEFINE(spsc8_u32_t, uint32_t, 8);
+SPSC_DEFINE(spsc64k_u8_t, uint8_t, 65536);
+
+_Static_assert(sizeof(spsc8_u32_t) == 4u + 8u * sizeof(uint32_t),
+               "Small SPSC should use 16-bit head/tail indices");
+_Static_assert(sizeof(spsc64k_u8_t) == 8u + 65536u,
+               "Large SPSC (>32768) should use 32-bit head/tail indices");
+_Static_assert(sizeof(event_flags_t) == 4u, "event_flags_t must be 4 bytes");
+_Static_assert(sizeof(event_wait_group_t) == 12u, "event_wait_group_t must be 12 bytes");
+
+enum {
+    DEV_IOCTL_PING = IOCTL_IO('T', 1),
+    DEV_IOCTL_SET  = IOCTL_IOW('T', 2, uint32_t),
+    DEV_IOCTL_GET  = IOCTL_IOR('T', 3, uint32_t),
+    DEV_IOCTL_SWAP = IOCTL_IOWR('T', 4, uint32_t),
+};
+
+_Static_assert(IOCTL_DIR(DEV_IOCTL_PING) == IOCTL_DIR_NONE &&
+               IOCTL_SIZE(DEV_IOCTL_PING) == 0u &&
+               IOCTL_GROUP(DEV_IOCTL_PING) == 'T' &&
+               IOCTL_NUM(DEV_IOCTL_PING) == 1u,
+               "IOCTL_IO encoding mismatch");
+_Static_assert(IOCTL_DIR(DEV_IOCTL_SET) == IOCTL_DIR_WRITE &&
+               IOCTL_SIZE(DEV_IOCTL_SET) == sizeof(uint32_t),
+               "IOCTL_IOW encoding mismatch");
+_Static_assert(IOCTL_DIR(DEV_IOCTL_GET) == IOCTL_DIR_READ &&
+               IOCTL_SIZE(DEV_IOCTL_GET) == sizeof(uint32_t),
+               "IOCTL_IOR encoding mismatch");
+_Static_assert(IOCTL_DIR(DEV_IOCTL_SWAP) == IOCTL_DIR_RW &&
+               IOCTL_SIZE(DEV_IOCTL_SWAP) == sizeof(uint32_t),
+               "IOCTL_IOWR encoding mismatch");
+
+/* --- Test devices --- */
+
+static uint8_t g_simple_buf[32];
+static size_t  g_simple_len = 0u;
+
+static long simple_read(void *ctx, void *buf, size_t count)
+{
+    (void)ctx;
+    size_t n = (count < g_simple_len) ? count : g_simple_len;
+    if (n > 0u) {
+        memcpy(buf, g_simple_buf, n);
+    }
+    return (long)n;
+}
+
+static long simple_write(void *ctx, const void *buf, size_t count)
+{
+    (void)ctx;
+    size_t n = (count < sizeof(g_simple_buf)) ? count : sizeof(g_simple_buf);
+    if (n > 0u) {
+        memcpy(g_simple_buf, buf, n);
+    }
+    g_simple_len = n;
+    return (long)n;
+}
+
+DEVICE_DEFINE_SIMPLE("test-simple", simple_read, simple_write);
+
+typedef struct {
+    uint32_t value;
+    uint32_t pings;
+    int      opens;
+    int      closes;
+    uint8_t  data[16];
+    size_t   len;
+} test_dev_ctx_t;
+
+static test_dev_ctx_t g_dev_ctx = { 0 };
+
+static int dev_open(void *ctx, int flags)
+{
+    (void)flags;
+    test_dev_ctx_t *c = (test_dev_ctx_t *)ctx;
+    c->opens++;
+    return 0;
+}
+
+static int dev_close(void *ctx)
+{
+    test_dev_ctx_t *c = (test_dev_ctx_t *)ctx;
+    c->closes++;
+    return 0;
+}
+
+static long dev_read(void *ctx, void *buf, size_t count)
+{
+    test_dev_ctx_t *c = (test_dev_ctx_t *)ctx;
+    size_t n = (count < c->len) ? count : c->len;
+    if (n > 0u) {
+        memcpy(buf, c->data, n);
+    }
+    return (long)n;
+}
+
+static long dev_write(void *ctx, const void *buf, size_t count)
+{
+    test_dev_ctx_t *c = (test_dev_ctx_t *)ctx;
+    size_t n = (count < sizeof(c->data)) ? count : sizeof(c->data);
+    if (n > 0u) {
+        memcpy(c->data, buf, n);
+    }
+    c->len = n;
+    return (long)n;
+}
+
+static int dev_ioctl(void *ctx, unsigned long req, void *arg)
+{
+    test_dev_ctx_t *c = (test_dev_ctx_t *)ctx;
+    switch (req) {
+    case DEV_IOCTL_PING:
+        c->pings++;
+        return 0;
+    case DEV_IOCTL_SET:
+        c->value = *(const uint32_t *)arg;
+        return 0;
+    case DEV_IOCTL_GET:
+        *(uint32_t *)arg = c->value;
+        return 0;
+    case DEV_IOCTL_SWAP: {
+        uint32_t prev = c->value;
+        c->value = *(uint32_t *)arg;
+        *(uint32_t *)arg = prev;
+        return 0;
+    }
+    default:
+        return -EINVAL;
+    }
+}
+
+DEVICE_DEFINE_WITH_OPS("test-dev", &g_dev_ctx,
+                       .open  = dev_open,
+                       .close = dev_close,
+                       .read  = dev_read,
+                       .write = dev_write,
+                       .ioctl = dev_ioctl);
+
+/* --- Lifecycle hooks & secondary app entries --- */
+
+static int      g_init_called    = 0;
+static int      g_stopped_called = 0;
+static int      g_event_count    = 0;
+static uint32_t g_last_event     = 0u;
+static void    *g_last_ev_data   = NULL;
+static int      g_sleep_called   = 0;
+static int      g_wake_called    = 0;
+static int      g_cmd_argc       = 0;
+
+static int test_on_init(void)
+{
+    g_init_called++;
+    return 0;
+}
+
+static void test_primary_stop(void)
+{
+    /* Executed after main returns via __wrap_main */
+}
+
+static void test_stopped_hook(void)
+{
+    g_stopped_called++;
+}
+
+static int test_on_event(uint32_t event, void *data)
+{
+    g_event_count++;
+    g_last_event = event;
+    g_last_ev_data = data;
+    return (event == 0x55u) ? 123 : 0;
+}
+
+static void test_on_sleep(void)
+{
+    g_sleep_called++;
+}
+
+static void test_on_wake(void)
+{
+    g_wake_called++;
+}
+
+static int test_cmd_entry(int argc, char **argv)
+{
+    g_cmd_argc = argc;
+    if (argc >= 2 && argv && argv[1] && strcmp(argv[1], "ok") == 0) {
+        return 7;
+    }
+    return 1;
+}
+
+static int test_stopped_entry(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    return 0;
+}
+
+/* --- SPSC tests --- */
+
+static void test_spsc(void)
+{
+    spsc8_u32_t q = SPSC_INIT;
+    CHECK(SPSC_CAPACITY(&q) == 8u);
+    CHECK(spsc_empty(&q));
+    CHECK(!spsc_full(&q));
+    CHECK(spsc_count(&q) == 0u);
+
+    uint32_t val = 0u;
+    CHECK(spsc_pop(&q, &val) == -EAGAIN);
+
+    for (uint32_t i = 0u; i < 8u; i++) {
+        CHECK(spsc_push(&q, i + 100u) == 0);
+    }
+    CHECK(spsc_full(&q));
+    CHECK(spsc_count(&q) == 8u);
+    CHECK(spsc_push(&q, 999u) == -EAGAIN);
+
+    for (uint32_t i = 0u; i < 4u; i++) {
+        CHECK(spsc_pop(&q, &val) == 0);
+        CHECK(val == i + 100u);
+    }
+    CHECK(spsc_count(&q) == 4u);
+
+    for (uint32_t i = 0u; i < 4u; i++) {
+        CHECK(spsc_push(&q, i + 200u) == 0);
+    }
+    CHECK(spsc_full(&q));
+
+    for (uint32_t i = 0u; i < 4u; i++) {
+        CHECK(spsc_pop(&q, &val) == 0);
+        CHECK(val == i + 104u);
+    }
+    for (uint32_t i = 0u; i < 4u; i++) {
+        CHECK(spsc_pop(&q, &val) == 0);
+        CHECK(val == i + 200u);
+    }
+    CHECK(spsc_empty(&q));
+
+    /* Zero-copy write/read slots */
+    uint32_t *wp = spsc_write_slot(&q);
+    CHECK(wp != NULL);
+    *wp = 0xDEADBEEFu;
+    spsc_write_commit(&q);
+    CHECK(spsc_count(&q) == 1u);
+
+    uint32_t *rp = spsc_read_slot(&q);
+    CHECK(rp != NULL && *rp == 0xDEADBEEFu);
+    spsc_read_commit(&q);
+    CHECK(spsc_read_slot(&q) == NULL);
+
+    CHECK(spsc_push(&q, 1u) == 0);
+    spsc_reset(&q);
+    CHECK(spsc_empty(&q) && spsc_count(&q) == 0u);
+
+    /* Byte ring spsc_ring_t */
+    uint8_t raw[16];
+    spsc_ring_t r;
+    CHECK(spsc_ring_init(&r, raw, 3u) == -EINVAL);
+    CHECK(spsc_ring_init(&r, raw, 1u) == -EINVAL);
+    CHECK(spsc_ring_init(&r, NULL, 16u) == -EINVAL);
+    CHECK(spsc_ring_init(&r, raw, sizeof(raw)) == 0);
+    CHECK(spsc_ring_avail(&r) == 0u);
+    CHECK(spsc_ring_free(&r) == 16u);
+
+    CHECK(spsc_ring_write(&r, "0123456789", 10u) == 10u);
+    CHECK(spsc_ring_avail(&r) == 10u);
+    CHECK(spsc_ring_free(&r) == 6u);
+
+    char out[17];
+    memset(out, 0, sizeof(out));
+    CHECK(spsc_ring_read(&r, out, 6u) == 6u);
+    CHECK(memcmp(out, "012345", 6u) == 0);
+
+    /* Wraparound write (12 bytes across boundary) */
+    CHECK(spsc_ring_write(&r, "ABCDEFGHIJKL", 12u) == 12u);
+    CHECK(spsc_ring_avail(&r) == 16u);
+    CHECK(spsc_ring_free(&r) == 0u);
+    CHECK(spsc_ring_write(&r, "X", 1u) == 0u);
+
+    memset(out, 0, sizeof(out));
+    CHECK(spsc_ring_read(&r, out, 16u) == 16u);
+    CHECK(memcmp(out, "6789ABCDEFGHIJKL", 16u) == 0);
+    CHECK(spsc_ring_avail(&r) == 0u);
+}
+
+/* --- Event flags & wait group tests --- */
+
+typedef struct {
+    event_flags_t      *ev;
+    event_wait_group_t *wg;
+} event_worker_arg_t;
+
+static void *event_flags_worker(void *raw)
+{
+    event_worker_arg_t *a = (event_worker_arg_t *)raw;
+    (void)event_flags_set(a->ev, 0x01u);
+    pthread_yield();
+    (void)event_flags_set(a->ev, 0x02u);
+    return NULL;
+}
+
+static void *wait_group_worker(void *raw)
+{
+    event_worker_arg_t *a = (event_worker_arg_t *)raw;
+    event_wait_group_set(a->wg, 0x10u);
+    pthread_yield();
+    event_wait_group_set(a->wg, 0x01u);
+    pthread_yield();
+    event_wait_group_set(a->wg, 0x02u);
+    return NULL;
+}
+
+static void test_events(void)
+{
+    event_flags_t ev = EVENT_FLAGS_INIT;
+    CHECK(event_flags_get(&ev) == 0u);
+    CHECK(event_flags_set(&ev, 0x05u) == 0u);
+    CHECK(event_flags_get(&ev) == 0x05u);
+    CHECK(event_flags_try_take_all(&ev, 0x07u) == 0u);
+    CHECK(event_flags_get(&ev) == 0x05u);
+    CHECK(event_flags_try_take_any(&ev, 0x03u) == 0x01u);
+    CHECK(event_flags_get(&ev) == 0x04u);
+    CHECK(event_flags_clear(&ev, 0x04u) == 0x04u);
+    CHECK(event_flags_get(&ev) == 0u);
+
+    event_flags_init(&ev);
+    event_worker_arg_t arg = { .ev = &ev, .wg = NULL };
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setpriority(&attr, 8u);
+    pthread_t tid = 0;
+    CHECK(pthread_create(&tid, &attr, event_flags_worker, &arg) == 0);
+    CHECK(event_flags_wait_all(&ev, 0x03u) == 0x03u);
+    CHECK(event_flags_get(&ev) == 0u);
+    CHECK(pthread_join(tid, NULL) == 0);
+
+    event_wait_group_t wg = EVENT_WAIT_GROUP_INIT;
+    CHECK(event_wait_group_init(&wg) == 0);
+    event_wait_group_set(&wg, 0x80u);
+    CHECK(event_wait_group_get(&wg) == 0x80u);
+    event_wait_group_clear(&wg, 0x80u);
+    CHECK(event_wait_group_get(&wg) == 0u);
+
+    arg.wg = &wg;
+    CHECK(pthread_create(&tid, NULL, wait_group_worker, &arg) == 0);
+    CHECK(event_wait_group_wait_any(&wg, 0x10u) == 0x10u);
+    CHECK(event_wait_group_wait_all(&wg, 0x03u) == 0x03u);
+    CHECK(pthread_join(tid, NULL) == 0);
+    event_wait_group_destroy(&wg);
+}
+
+/* --- IPC message channel tests --- */
+
+MSG_CHANNEL_DEFINE(test_msg_chan_t, uint32_t, 4);
+MSG_COND_CHANNEL_DEFINE(test_cond_chan_t, uint32_t, 4);
+
+static void *ipc_producer(void *raw)
+{
+    test_msg_chan_t *ch = (test_msg_chan_t *)raw;
+    for (uint32_t i = 1u; i <= 16u; i++) {
+        msg_send(ch, i * 10u);
+    }
+    return NULL;
+}
+
+static void *ipc_cond_producer(void *raw)
+{
+    test_cond_chan_t *ch = (test_cond_chan_t *)raw;
+    for (uint32_t i = 1u; i <= 12u; i++) {
+        msg_cond_send(ch, i + 100u);
+    }
+    return NULL;
+}
+
+static void test_ipc(void)
+{
+    test_msg_chan_t ch = MSG_CHANNEL_INIT;
+    CHECK(MSG_CHANNEL_CAPACITY(&ch) == 4u);
+    CHECK(msg_empty(&ch) && !msg_full(&ch) && msg_count(&ch) == 0u);
+
+    uint32_t *slot = msg_begin_send(&ch);
+    CHECK(slot != NULL);
+    *slot = 77u;
+    msg_end_send(&ch);
+    CHECK(msg_count(&ch) == 1u);
+
+    uint32_t *rslot = msg_begin_recv(&ch);
+    CHECK(rslot != NULL && *rslot == 77u);
+    msg_end_recv(&ch);
+    CHECK(msg_empty(&ch));
+
+    CHECK(msg_try_send(&ch, 1u) == 0);
+    msg_reset(&ch);
+    CHECK(msg_empty(&ch) && event_flags_get(&ch.events) == 0u);
+
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setpriority(&attr, 8u);
+    pthread_t tid = 0;
+    CHECK(pthread_create(&tid, &attr, ipc_producer, &ch) == 0);
+    for (uint32_t i = 1u; i <= 16u; i++) {
+        uint32_t v = 0u;
+        CHECK(msg_recv(&ch, &v) == 0);
+        CHECK(v == i * 10u);
+    }
+    CHECK(pthread_join(tid, NULL) == 0);
+
+    test_cond_chan_t cch = MSG_COND_CHANNEL_INIT;
+    CHECK(msg_cond_init(&cch) == 0);
+    CHECK(pthread_create(&tid, NULL, ipc_cond_producer, &cch) == 0);
+    for (uint32_t i = 1u; i <= 12u; i++) {
+        uint32_t v = 0u;
+        CHECK(msg_cond_recv(&cch, &v) == 0);
+        CHECK(v == i + 100u);
+    }
+    CHECK(pthread_join(tid, NULL) == 0);
+    msg_cond_destroy(&cch);
+}
+
+/* --- Device & ioctl tests --- */
+
+static void test_devices(void)
+{
+    CHECK(device_find("test-simple") != NULL);
+    CHECK(device_find("test-dev") != NULL);
+    CHECK(device_find("missing-dev") == NULL);
+
+    CHECK(open("/dev/missing-dev", O_RDONLY) == -1);
+    CHECK(errno == ENOENT);
+
+    int sfd = open("/dev/test-simple", O_RDWR);
+    CHECK(sfd >= 3);
+    CHECK(write(sfd, "hello", 5u) == 5);
+    char buf[16];
+    memset(buf, 0, sizeof(buf));
+    CHECK(read(sfd, buf, sizeof(buf)) == 5);
+    CHECK(memcmp(buf, "hello", 5u) == 0);
+    CHECK(ioctl(sfd, DEV_IOCTL_PING, NULL) == -1);
+    CHECK(errno == ENOSYS);
+    CHECK(close(sfd) == 0);
+
+    int dfd = open("/dev/test-dev", O_RDWR);
+    CHECK(dfd >= 3);
+    CHECK(g_dev_ctx.opens == 1);
+
+    uint32_t v = 0x12345678u;
+    CHECK(ioctl_call(dfd, DEV_IOCTL_SET, &v) == 0);
+    uint32_t out = 0u;
+    CHECK(ioctl(dfd, DEV_IOCTL_GET, &out) == 0);
+    CHECK(out == 0x12345678u);
+
+    uint32_t swap_v = 0xCAFEBABEu;
+    CHECK(ioctl(dfd, DEV_IOCTL_SWAP, &swap_v) == 0);
+    CHECK(swap_v == 0x12345678u);
+    CHECK(ioctl(dfd, DEV_IOCTL_GET, &out) == 0);
+    CHECK(out == 0xCAFEBABEu);
+
+    CHECK(ioctl(dfd, DEV_IOCTL_PING, NULL) == 0);
+    CHECK(g_dev_ctx.pings == 1u);
+
+    CHECK(write(dfd, "koko", 4u) == 4);
+    memset(buf, 0, sizeof(buf));
+    CHECK(read(dfd, buf, sizeof(buf)) == 4);
+    CHECK(memcmp(buf, "koko", 4u) == 0);
+    CHECK(close(dfd) == 0);
+    CHECK(g_dev_ctx.closes == 1);
+}
+
+/* --- App lifecycle, spawn, event, and sleep/wake hook tests --- */
+
+static void test_apps_and_hooks(void)
+{
+    CHECK(g_init_called == 1);
+    CHECK(app_find("test-c") != NULL);
+    CHECK(app_find("test-cmd") != NULL);
+    CHECK(app_find("test-stopped") != NULL);
+
+    const app_entry_t *entries[8];
+    CHECK(app_list(entries, 8u) >= 3u);
+
+    pthread_t tid = 0;
+    char *cmd_argv[] = { "test-cmd", "ok", NULL };
+    CHECK(app_spawn("test-cmd", 2, cmd_argv, &tid) == 0);
+    void *ret = NULL;
+    CHECK(pthread_join(tid, &ret) == 0);
+    CHECK((int)(uintptr_t)ret == 7);
+    CHECK(g_cmd_argc == 2);
+
+    CHECK(app_spawn("test-stopped", 0, NULL, &tid) == 0);
+    CHECK(pthread_join(tid, NULL) == 0);
+    CHECK(g_stopped_called == 1);
+
+    int ev_payload = 99;
+    CHECK(app_broadcast_event(0x55u, &ev_payload) == 123);
+    CHECK(g_event_count == 1 && g_last_event == 0x55u && g_last_ev_data == &ev_payload);
+
+    usleep(1000u);
+    CHECK(g_sleep_called >= 1 && g_wake_called >= 1);
+}
+
+static int test_c_main(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+
+    test_spsc();
+    test_events();
+    test_ipc();
+    test_devices();
+    test_apps_and_hooks();
+
+    if (g_failures != 0) {
+        printf("[test_sdk_c] FAILED (%d failure(s))\n", g_failures);
+        return 1;
+    }
+    printf("[test_sdk_c] ALL TESTS PASSED\n");
+    return 0;
+}
+
+APP_DEFINE("test-c", test_c_main, APP_ROLE_ONESHOT | APP_ROLE_SERVICE, 8, DEFAULT_STACK_SIZE);
+ENTRY_DEFINE(cmd, "test-cmd", test_cmd_entry, APP_ROLE_COMMAND, 12, DEFAULT_STACK_SIZE);
+ENTRY_DEFINE(stopped, "test-stopped", test_stopped_entry, APP_ROLE_COMMAND, 12, DEFAULT_STACK_SIZE);
+
+APP_ON_INIT(test_on_init);
+APP_ON_EXIT(test_primary_stop);
+ENTRY_ON_EXIT(stopped, test_stopped_hook);
+APP_ON_EVENT(test_on_event);
+APP_ON_SLEEP(test_on_sleep);
+APP_ON_WAKE(test_on_wake);

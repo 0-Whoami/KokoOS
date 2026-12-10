@@ -30,11 +30,12 @@ To add a new CPU architecture, create `kernel/arch/<arch>/` and implement every 
 ## 2. Adding a New Board (`boards/<board>/`)
 
 1. **`boards/<board>/config.mk`**:
-   - Set `CPU_ARCH` (maps to `kernel/arch/$(CPU_ARCH)/`), toolchain binaries (`CC`, `CXX`, `AS`, `AR`, `OBJCOPY`), flags (`CFLAGS`, `CXXFLAGS`, `ASFLAGS`, `LDFLAGS`, `HAL_CFLAGS`), `LDSCRIPT`, and `OUT_BIN`.
-   - Set `?=` defaults for all 16 `CONFIG_KEYS`.
+   - Set `CPU_ARCH` (maps to `kernel/arch/$(CPU_ARCH)/`), toolchain binaries (`CC`, `CXX`, `AS`, `AR`, `OBJCOPY`, `SIZE`), flags (`CFLAGS`, `CXXFLAGS`, `ASFLAGS`, `LDFLAGS`, `HAL_CFLAGS`), `LDSCRIPT`, and `OUT_BIN`.
+   - Set `?=` defaults for all 22 `CONFIG_KEYS` (respecting `MAX_TASKS <= 254`, `0 <= MAX_DYNAMIC_TASKS < MAX_TASKS`, `IDLE_STACK_SIZE >= 256`, `DEFAULT_STACK_SIZE >= 512`).
 2. **Linker Script (`boards/<board>/memory.ld` or `sections.ld`)**:
    - Preserve `.isr_vector` (if bare-metal).
-   - Wrap `.init_1`, `.init_2`, `.init_3`, `.devices`, and `.apps` with `ALIGN(8)`, `KEEP(...)`, and `__start_*` / `__stop_*` symbols.
+   - Wrap `.init_1`, `.init_2`, `.init_3`, `.devices`, `.apps`, `.app_init`, `.app_exit`, `.app_event`, `.app_sleep`, and `.app_wake` with `ALIGN(8)`, `KEEP(...)`, and `__start_*` / `__stop_*` symbols.
+   - Inside `.bss (NOLOAD)` (or `INSERT AFTER .bss`), place `.bss.app_tcbs` (`ALIGN(8)`) and `.bss.app_stacks` (`ALIGN(16)`) with `KEEP(...)` and `__start_*` / `__stop_*` symbols.
 3. **Startup (`boards/<board>/startup.c`)**:
    - Define `isr_vector`, copy `.data` (`_sidata` -> `_sdata.._edata`), zero `.bss` (`_sbss.._ebss`), and call `os_boot()`.
 
@@ -54,16 +55,17 @@ Hardware accelerators are selected **strictly at compile time** (`#if HAS_CRC`, 
 
 ## 4. Verifying Zero Overhead
 
-You can prove that disabled hooks and unused helpers emit zero bytes in the final binary (using an app that does not unconditionally initialize `.on_sleep`/`.on_event`, or building the OS without `WITH_TEMPLATE=1`):
+You can prove that disabled hooks, pools, and unused helpers emit zero bytes in the final binary:
 
 ```sh
-make ENABLE_SLEEP_HOOKS=0 ENABLE_EVENTS=0
-nm --defined-only build/host/os | grep -E 'app_notify_sleep|app_broadcast_event'
+make MAX_DYNAMIC_TASKS=0 MAX_FILES=0 ENABLE_SLEEP_HOOKS=0 ENABLE_EVENTS=0 \
+     ENABLE_TASK_JOIN=0 ENABLE_TASK_ERRNO=0 ENABLE_CONDVAR=0 ENABLE_PRINTF_64=0
+nm --defined-only build/host/os | grep -E 'app_notify_sleep|app_broadcast_event|dyn_tasks|fd_table'
 objdump -d build/host/libkernel.a
-size build/host/libkernel.a build/host/libos.a
+make size
 ```
 
-Under `-ffunction-sections -fdata-sections` and `-Wl,--gc-sections`, disabled hooks and unreferenced helpers are completely absent from the linked binary.
+Under `-ffunction-sections -fdata-sections` and `-Wl,--gc-sections`, disabled hooks, disabled pools (`MAX_DYNAMIC_TASKS=0`, `MAX_FILES=0`), and unreferenced helpers are completely absent from the linked binary.
 
 ---
 

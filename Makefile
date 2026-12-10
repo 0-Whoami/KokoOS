@@ -5,6 +5,38 @@ ifeq ($(ARCH),arm)
 TARGET := armv7em_qemu
 endif
 
+# --- Host OS portability (Linux, macOS, WSL/MSYS2/Git-Bash, native Windows cmd) ---
+ifeq ($(OS),Windows_NT)
+HOST_EXE_EXT := .exe
+ifneq ($(findstring sh,$(SHELL)),)
+HOST_POSIX := 1
+else
+HOST_POSIX := 0
+endif
+else
+HOST_EXE_EXT :=
+HOST_POSIX   := 1
+endif
+
+rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
+
+ifeq ($(HOST_POSIX),1)
+MKDIR_P    = mkdir -p $(1)
+RM_RF      = rm -rf $(1)
+CP_DIR     = cp -r $(1)/. $(2)/
+CP_FILE    = cp $(1) $(2)
+CMP_UPDATE = cmp -s $(1) $(2) || mv $(1) $(2); rm -f $(1)
+RUN_CMD    = ./$(1)
+else
+WINPATH    = $(subst /,\,$(patsubst %/,%,$(1)))
+MKDIR_P    = if not exist "$(call WINPATH,$(1))" mkdir "$(call WINPATH,$(1))"
+RM_RF      = $(foreach p,$(1),if exist "$(call WINPATH,$(p))" rmdir /s /q "$(call WINPATH,$(p))" &) exit /b 0
+CP_DIR     = xcopy /e /i /y /q "$(call WINPATH,$(1))" "$(call WINPATH,$(2))" >nul
+CP_FILE    = copy /y "$(call WINPATH,$(1))" "$(call WINPATH,$(2))" >nul
+CMP_UPDATE = (fc /b "$(call WINPATH,$(1))" "$(call WINPATH,$(2))" >nul 2>&1 || move /y "$(call WINPATH,$(1))" "$(call WINPATH,$(2))" >nul) & if exist "$(call WINPATH,$(1))" del /f /q "$(call WINPATH,$(1))"
+RUN_CMD    = "$(call WINPATH,$(1))"
+endif
+
 BUILD_DIR   := build/$(TARGET)
 CFG_INC_DIR := $(BUILD_DIR)/config_include
 OBJ_DIR     := $(BUILD_DIR)/obj
@@ -14,9 +46,10 @@ KRN_FLAGS   := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include
 include boards/$(TARGET)/config.mk
 
 CONFIG_KEYS := \
-	TARGET_HOST TARGET_ARMV7EM TICK_HZ MAX_TASKS MAX_PRIORITIES MAX_FILES \
-	DEFAULT_STACK_SIZE SCHED_ROUND_ROBIN MUTEX_PRIORITY_INHERIT \
-	ENABLE_APP_HOOKS ENABLE_SLEEP_HOOKS ENABLE_EVENTS \
+	TARGET_HOST TARGET_ARMV7EM TICK_HZ MAX_TASKS MAX_DYNAMIC_TASKS MAX_PRIORITIES MAX_FILES \
+	DEFAULT_STACK_SIZE IDLE_STACK_SIZE SCHED_ROUND_ROBIN MUTEX_PRIORITY_INHERIT \
+	ENABLE_APP_HOOKS ENABLE_SLEEP_HOOKS ENABLE_EVENTS ENABLE_PRINTF_64 \
+	ENABLE_TASK_JOIN ENABLE_TASK_ERRNO ENABLE_CONDVAR \
 	HAS_FPU HAS_DMA HAS_DSP HAS_CRC
 
 define CONFIG_CONTENT
@@ -29,12 +62,12 @@ $(foreach k,$(CONFIG_KEYS),#define $(k) $($(k))
 #endif /* CONFIG_H */
 endef
 
-# --- Sources ---
+# --- Sources (pure GNU Make recursion, zero `find` dependency) ---
 ARCH_SRCS   := $(wildcard kernel/arch/$(CPU_ARCH)/*.c kernel/arch/$(CPU_ARCH)/*.S kernel/arch/$(CPU_ARCH)/*.s)
 KERNEL_SRCS := $(ARCH_SRCS) $(wildcard kernel/src/*.c)
 OS_DIRS     := lib/libc fs drivers
 OS_SRCS     := $(wildcard boards/$(TARGET)/startup.c) \
-               $(foreach d,$(OS_DIRS),$(shell find $(d) -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.S' \)))
+               $(foreach d,$(OS_DIRS),$(call rwildcard,$(d),*.c *.cpp *.S))
 INIT_SRC    := init/main.c
 
 KERNEL_OBJS := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(KERNEL_SRCS)))
@@ -52,7 +85,7 @@ ASM_OBJS   := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(ASM_SRCS)))
 
 KERNEL_LIB := $(BUILD_DIR)/libkernel.a
 OS_LIB     := $(BUILD_DIR)/libos.a
-TEST_BIN   := $(BUILD_DIR)/test_kernel
+TEST_BIN   := $(BUILD_DIR)/test_kernel$(HOST_EXE_EXT)
 
 # --- App discovery ---
 ALL_APP_DIRS := $(patsubst apps/%/,%,$(dir $(wildcard apps/*/)))
@@ -76,11 +109,14 @@ define CC_ENTRY
 endef
 
 COMMA := ,
-TEMPLATE_C_SRCS := $(shell find apps/template/src -type f -name '*.c' 2>/dev/null)
+TEMPLATE_C_SRCS   := $(call rwildcard,apps/template/src,*.c)
+TEMPLATE_CPP_SRCS := $(call rwildcard,apps/template/src,*.cpp)
 
-.PHONY: all test run sync-sdk clean
+.PHONY: all test run sync-sdk size clean FORCE
 
 all: $(OUT_BIN) compile_commands.json
+
+FORCE:
 
 compile_commands.json: boards/$(TARGET)/config.mk Makefile FORCE
 	$(file >$@.tmp,[)
@@ -91,68 +127,70 @@ compile_commands.json: boards/$(TARGET)/config.mk Makefile FORCE
 	$(foreach s,$(CPP_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CXX),$(CXXFLAGS) $(INC_FLAGS),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
 	$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(KRN_FLAGS),kernel/tests/test_kernel.c,$(OBJ_DIR)/kernel/tests/test_kernel.o))
 	$(foreach s,$(TEMPLATE_C_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(INC_FLAGS),$(s),$(BUILD_DIR)/apps/template/$(basename $(patsubst apps/template/%,%,$(s))).o)))
+	$(foreach s,$(TEMPLATE_CPP_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CXX),$(CXXFLAGS) $(INC_FLAGS),$(s),$(BUILD_DIR)/apps/template/$(basename $(patsubst apps/template/%,%,$(s))).o)))
 	$(file >>$@.tmp,])
-	@cmp -s $@.tmp $@ || mv $@.tmp $@
-	@rm -f $@.tmp
+	@$(call CMP_UPDATE,$@.tmp,$@)
 
 $(CFG_INC_DIR)/config.h: boards/$(TARGET)/config.mk FORCE
-	$(shell mkdir -p $(dir $@))$(file >$@.tmp,$(CONFIG_CONTENT))
-	@cmp -s $@.tmp $@ || mv $@.tmp $@
-	@rm -f $@.tmp
-	@if [ -f boards/$(TARGET)/prepare.py ]; then python3 boards/$(TARGET)/prepare.py $(BUILD_DIR); fi
-
-.PHONY: FORCE
-FORCE:
+	$(if $(wildcard $(CFG_INC_DIR)/.),,$(shell $(call MKDIR_P,$(CFG_INC_DIR))))$(file >$@.tmp,$(CONFIG_CONTENT))
+	@$(call CMP_UPDATE,$@.tmp,$@)
+	$(if $(wildcard boards/$(TARGET)/prepare.py),@python3 boards/$(TARGET)/prepare.py $(BUILD_DIR),)
 
 # Compile rules (host HAL files see only config.h; kernel sees kernel/include; OS sees kernel + usr/include)
 $(HAL_OBJS): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	@echo "  CC  $<"
 	@$(CC) $(HAL_CFLAGS) -MMD -MP -I$(CFG_INC_DIR) -c $< -o $@
 
 $(filter $(OBJ_DIR)/kernel/%,$(STD_C_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	@echo "  CC  $<"
 	@$(CC) $(CFLAGS) -MMD -MP $(KRN_FLAGS) -c $< -o $@
 
 $(filter-out $(OBJ_DIR)/kernel/%,$(STD_C_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	@echo "  CC  $<"
 	@$(CC) $(CFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
 
 $(CPP_OBJS): $(OBJ_DIR)/%.o: %.cpp $(CFG_INC_DIR)/config.h
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	@echo "  CXX $<"
 	@$(CXX) $(CXXFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
 
 $(ASM_OBJS): $(OBJ_DIR)/%.o: %.S $(CFG_INC_DIR)/config.h
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	@echo "  AS  $<"
 	@$(AS) $(ASFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
 
 $(KERNEL_LIB): $(KERNEL_OBJS)
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	@$(AR) rcs $@ $^
 
 $(OS_LIB): $(OS_OBJS)
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	@$(AR) rcs $@ $^
 
 define APP_RULE
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CC       := $(CC)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CXX      := $(CXX)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_AS       := $(AS)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_AR       := $(AR)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_NM       := $(NM)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_OBJCOPY  := $(OBJCOPY)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_SIZE     := $(SIZE)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CFLAGS   := $(CFLAGS)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CXXFLAGS := $(CXXFLAGS)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_ASFLAGS  := $(ASFLAGS)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export SDK_FLAGS       := $(INC_FLAGS)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export APP_OUT         := $(CURDIR)/$(BUILD_DIR)/apps/$(1)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export APP_ARCHIVE     := $(CURDIR)/$(BUILD_DIR)/apps/$(1)/libapp_$(1).a
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export APP_NAME        := $(1)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export STANDALONE      := 0
 $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: $(CFG_INC_DIR)/config.h FORCE
-	@mkdir -p $$(dir $$@)
+	@$(call MKDIR_P,$$(dir $$@))
 	@echo "  APP  $(1)"
-	@TARGET_CC="$(CC)" TARGET_CXX="$(CXX)" TARGET_AS="$(AS)" TARGET_AR="$(AR)" \
-	 TARGET_OBJCOPY="$(OBJCOPY)" TARGET_CFLAGS="$(CFLAGS)" TARGET_CXXFLAGS="$(CXXFLAGS)" \
-	 TARGET_ASFLAGS="$(ASFLAGS)" SDK_FLAGS="$(INC_FLAGS)" \
-	 APP_OUT="$(CURDIR)/$(BUILD_DIR)/apps/$(1)" APP_ARCHIVE="$(CURDIR)/$$@" \
-	 APP_NAME="$(1)" STANDALONE="0" \
-	 sh -c 'if [ -f apps/$(1)/Makefile ]; then $(MAKE) -s -C apps/$(1); \
-	        elif [ -f apps/$(1)/build.sh ]; then bash apps/$(1)/build.sh; \
-	        else python3 apps/$(1)/build.py; fi'
-	@if nm --defined-only "$$@" | grep -q ' T main$$$$'; then \
-		$(OBJCOPY) --redefine-sym main=app_$(1)_main "$$@"; \
-	fi
+	@$(if $(wildcard apps/$(1)/Makefile),$(MAKE) -s -C apps/$(1),$(if $(wildcard apps/$(1)/build.sh),bash apps/$(1)/build.sh,python3 apps/$(1)/build.py))
+	@$(OBJCOPY) --redefine-sym main=app_$(1)_main "$$@"
 endef
 $(foreach a,$(BUILD_APPS),$(eval $(call APP_RULE,$(a))))
 
@@ -170,24 +208,28 @@ test: $(KERNEL_LIB) $(CFG_INC_DIR)/config.h compile_commands.json
 	@echo "  TEST $(TEST_BIN)"
 	@$(CC) $(CFLAGS) $(KRN_FLAGS) kernel/tests/test_kernel.c \
 		$(KERNEL_LIB) $(LDFLAGS) -o $(TEST_BIN)
-	@./$(TEST_BIN)
+	@$(call RUN_CMD,$(TEST_BIN))
 
 run: all
 ifneq ($(CPU_ARCH),host)
 	$(error "make run is only supported on host target")
 endif
-	@./$(OUT_BIN)
+	@$(call RUN_CMD,$(OUT_BIN))
 
 sync-sdk: $(CFG_INC_DIR)/config.h
-	@rm -rf apps/template/sdk/include
-	@mkdir -p apps/template/sdk/include
-	@cp -r kernel/include/. apps/template/sdk/include/
-	@cp -r usr/include/. apps/template/sdk/include/
-	@cp $(CFG_INC_DIR)/config.h apps/template/sdk/include/config.h
+	@$(call RM_RF,apps/template/sdk/include)
+	@$(call MKDIR_P,apps/template/sdk/include)
+	@$(call CP_DIR,kernel/include,apps/template/sdk/include)
+	@$(call CP_DIR,usr/include,apps/template/sdk/include)
+	@$(call CP_FILE,$(CFG_INC_DIR)/config.h,apps/template/sdk/include/config.h)
 	@echo "  SDK synced -> apps/template/sdk/include"
 
+size: $(KERNEL_LIB) $(OS_LIB) $(INIT_OBJ)
+	@$(SIZE) $(KERNEL_LIB) $(OS_LIB) $(INIT_OBJ)
+	$(if $(wildcard $(OUT_BIN)),@$(SIZE) $(OUT_BIN),)
+
 clean:
-	@rm -rf build compile_commands.json
+	@$(call RM_RF,build compile_commands.json)
 	@echo "  CLEAN build/"
 
 -include $(DEPS)

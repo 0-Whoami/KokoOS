@@ -6,14 +6,14 @@ Welcome to the **KokoOS** wiki. This documentation is structured like a book: ea
 
 ### Part I — Start & Orient
 
-1. **[Getting Started](./Getting-Started.md)** — Prerequisites, cloning with submodules, running `make test` and `make run WITH_TEMPLATE=1`, overriding config flags, creating your first app, and ARM cross-builds.
-2. **[Architecture & Boot Flow](./Architecture.md)** — The three-layer boundary, static memory model (zero `malloc`), ELF linker-section discovery (`.init_1..3`, `.devices`, `.apps`), and the exact boot timeline.
+1. **[Getting Started](./Getting-Started.md)** — Prerequisites, cloning with submodules, running `make test` and `make run`, overriding config flags, creating your first app, and ARM cross-builds.
+2. **[Architecture & Boot Flow](./Architecture.md)** — The three-layer boundary, zero-unused-overhead static memory model, ELF linker-section packing (`.init_1..3`, `.devices`, `.apps`, `.app_*`, `.bss.app_*`), and the exact boot timeline.
 
 ### Part II — Build, Develop & Reference
 
-3. **[Build System & Configuration](./Build-and-Config.md)** — `Makefile` targets, `boards/<target>/config.mk`, all 16 `CONFIG_KEYS` with `_Static_assert` invariants, `compile_commands.json`, and the app build contract.
-4. **[Application Development](./App-Development.md)** — `apps/template/` layout, standalone vs. integrated builds, `APP_ROLE_*` bitmasks, `APP_DEFINE` / `ENTRY_DEFINE`, `app_spawn()`, and lifecycle/sleep/event hooks.
-5. **[OS API & Driver Reference](./OS-API-Reference.md)** — POSIX file I/O (`open`, `read`, `write`, `close`, `ioctl`, `sleep`, `usleep`), freestanding `lib/libc/`, `pthread` & synchronization, per-task `errno`, and `DEVICE_DEFINE`.
+3. **[Build System & Configuration](./Build-and-Config.md)** — `Makefile` targets (including `make size`), `boards/<target>/config.mk`, all 22 `CONFIG_KEYS` with `_Static_assert` invariants, `compile_commands.json`, and the app build contract.
+4. **[Application Development](./App-Development.md)** — `apps/template/` layout (`sdk/standalone.{c,ld}`), standalone vs. integrated builds, `APP_ROLE_*` bitmasks, `APP_DEFINE` / `ENTRY_DEFINE`, `APP_ON_*` hook macros, `app_spawn()`, and the C++23 SDK (`sys/app.hpp`).
+5. **[OS API & Driver Reference](./OS-API-Reference.md)** — POSIX file I/O (`MAX_FILES=0` zero-RAM mode, `IOCTL_*` / `ioctl_call`), freestanding `lib/libc/` (`ENABLE_PRINTF_64`), compact `pthread` sync, `DEVICE_DEFINE_SIMPLE` / `DEVICE_DEFINE_WITH_OPS`, and lock-free SPSC / event / IPC headers (`sys/spsc.h`, `sys/event.h`, `sys/ipc.h`).
 
 ### Part III — Internals & Porting
 

@@ -37,6 +37,31 @@ SECTIONS
         __start_apps = .;
         KEEP(*(.apps))
         __stop_apps = .;
+
+        . = ALIGN(8);
+        __start_app_init = .;
+        KEEP(*(.app_init))
+        __stop_app_init = .;
+
+        . = ALIGN(8);
+        __start_app_exit = .;
+        KEEP(*(.app_exit))
+        __stop_app_exit = .;
+
+        . = ALIGN(8);
+        __start_app_event = .;
+        KEEP(*(.app_event))
+        __stop_app_event = .;
+
+        . = ALIGN(8);
+        __start_app_sleep = .;
+        KEEP(*(.app_sleep))
+        __stop_app_sleep = .;
+
+        . = ALIGN(8);
+        __start_app_wake = .;
+        KEEP(*(.app_wake))
+        __stop_app_wake = .;
     } > FLASH
 
     .data : ALIGN(4)
@@ -50,6 +75,16 @@ SECTIONS
     .bss (NOLOAD) : ALIGN(4)
     {
         _sbss = .;
+        . = ALIGN(8);
+        __start_app_tcbs = .;
+        KEEP(*(.bss.app_tcbs))
+        __stop_app_tcbs = .;
+
+        . = ALIGN(16);
+        __start_app_stacks = .;
+        KEEP(*(.bss.app_stacks))
+        __stop_app_stacks = .;
+
         *(.bss*)
         *(COMMON)
         _ebss = .;

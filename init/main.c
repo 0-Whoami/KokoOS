@@ -1,7 +1,8 @@
+#include "arch.h"
 #include "config_defaults.h"
+#include "errno.h"
 #include "pthread.h"
 #include "sched.h"
-#include "stdio.h"
 #include "string.h"
 #include "sys/app.h"
 #include "sys/init.h"
@@ -16,14 +17,32 @@ extern const init_call_t __stop_init_3[];
 extern const app_entry_t __start_apps[];
 extern const app_entry_t __stop_apps[];
 
+#if ENABLE_APP_HOOKS
+extern const app_init_fn_t __start_app_init[];
+extern const app_init_fn_t __stop_app_init[];
+extern const app_exit_hook_t __start_app_exit[];
+extern const app_exit_hook_t __stop_app_exit[];
+#if ENABLE_EVENTS
+extern const app_event_fn_t __start_app_event[];
+extern const app_event_fn_t __stop_app_event[];
+#endif
+#endif
+
+#if ENABLE_SLEEP_HOOKS
+extern const app_sleep_fn_t __start_app_sleep[];
+extern const app_sleep_fn_t __stop_app_sleep[];
+extern const app_wake_fn_t __start_app_wake[];
+extern const app_wake_fn_t __stop_app_wake[];
+#endif
+
 typedef struct {
     const app_entry_t *entry;
     int                argc;
     char             **argv;
-    char              *default_argv[2];
-} app_launch_args_t;
+} app_spawn_args_t;
 
-static app_launch_args_t boot_launch_args[MAX_TASKS];
+#define MAX_SPAWN_SLOTS 4u
+static app_spawn_args_t spawn_slots[MAX_SPAWN_SLOTS];
 
 static void run_init_range(const init_call_t *begin, const init_call_t *end)
 {
@@ -34,19 +53,38 @@ static void run_init_range(const init_call_t *begin, const init_call_t *end)
     }
 }
 
-static void *app_thread_runner(void *raw)
+static void run_exit_hooks(const app_entry_t *e)
 {
-    app_launch_args_t *launch = (app_launch_args_t *)raw;
-    const app_entry_t *entry  = launch->entry;
-    int rc = 0;
-    if (entry->entry) {
-        rc = entry->entry(launch->argc, launch->argv);
-    }
 #if ENABLE_APP_HOOKS
-    if (entry->on_stop) {
-        entry->on_stop();
+    for (const app_exit_hook_t *h = __start_app_exit; h < __stop_app_exit; h++) {
+        if (h->fn && h->entry == e) {
+            h->fn();
+        }
     }
+#else
+    (void)e;
 #endif
+}
+
+static void *boot_entry_runner(void *raw)
+{
+    const app_entry_t *e = (const app_entry_t *)raw;
+    char *default_argv[2] = { (char *)e->name, NULL };
+    int rc = e->entry ? e->entry(1, default_argv) : 0;
+    run_exit_hooks(e);
+    return (void *)(uintptr_t)(unsigned int)rc;
+}
+
+static void *spawn_entry_runner(void *raw)
+{
+    app_spawn_args_t *slot = (app_spawn_args_t *)raw;
+    const app_entry_t *e   = slot->entry;
+    int argc               = slot->argc;
+    char **argv            = slot->argv;
+    slot->entry            = NULL;
+
+    int rc = e->entry ? e->entry(argc, argv) : 0;
+    run_exit_hooks(e);
     return (void *)(uintptr_t)(unsigned int)rc;
 }
 
@@ -77,41 +115,69 @@ size_t app_list(const app_entry_t **out, size_t max_count)
 
 int app_spawn(const char *name, int argc, char **argv, pthread_t *out_thread)
 {
-    const app_entry_t *entry = app_find(name);
-    if (!entry || !entry->entry) {
+    const app_entry_t *e = app_find(name);
+    if (!e || !e->entry) {
         return -1;
     }
 
-    static uint16_t next_slot = 0;
-    uint16_t slot = next_slot++ % MAX_TASKS;
-    app_launch_args_t *launch = &boot_launch_args[slot];
-    launch->entry = entry;
-    if (argc <= 0 || !argv) {
-        launch->default_argv[0] = (char *)entry->name;
-        launch->default_argv[1] = NULL;
-        launch->argc = 1;
-        launch->argv = launch->default_argv;
+    void *(*runner)(void *) = boot_entry_runner;
+    void *arg               = (void *)e;
+    app_spawn_args_t *slot  = NULL;
+
+    if (argc > 0 && argv) {
+        uint32_t key = arch_irq_lock();
+        for (size_t i = 0; i < MAX_SPAWN_SLOTS; i++) {
+            if (!spawn_slots[i].entry) {
+                slot        = &spawn_slots[i];
+                slot->entry = e;
+                slot->argc  = argc;
+                slot->argv  = argv;
+                break;
+            }
+        }
+        arch_irq_unlock(key);
+        if (!slot) {
+            return -EAGAIN;
+        }
+        runner = spawn_entry_runner;
+        arg    = slot;
+    }
+
+    uint8_t detached = out_thread ? 0u : 1u;
+    uint8_t prio     = e->priority;
+    int rc;
+
+    if (e->tcb && e->stack && e->tcb->state == TASK_UNUSED) {
+        uint16_t tid = 0;
+        rc = sched_task_create_static(e->tcb, e->stack, e->stack_size,
+                                      prio, detached, runner, arg,
+                                      out_thread ? &tid : NULL);
+        if (rc == 0 && out_thread) {
+            *out_thread = tid;
+        }
     } else {
-        launch->argc = argc;
-        launch->argv = argv;
+#if MAX_DYNAMIC_TASKS > 0
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setpriority(&attr, prio);
+        if (e->stack_size >= 512u) {
+            pthread_attr_setstacksize(&attr, e->stack_size);
+        }
+        if (!out_thread) {
+            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        }
+        pthread_t tid = 0;
+        rc = pthread_create(&tid, &attr, runner, arg);
+        if (rc == 0 && out_thread) {
+            *out_thread = tid;
+        }
+#else
+        rc = -EBUSY;
+#endif
     }
 
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    if (entry->priority > 0) {
-        pthread_attr_setpriority(&attr, entry->priority);
-    }
-    if (entry->stack_size >= 512u) {
-        pthread_attr_setstacksize(&attr, entry->stack_size);
-    }
-    if (!out_thread) {
-        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    }
-
-    pthread_t tid = 0;
-    int rc = pthread_create(&tid, &attr, app_thread_runner, launch);
-    if (rc == 0 && out_thread) {
-        *out_thread = tid;
+    if (rc != 0 && slot) {
+        slot->entry = NULL;
     }
     return rc;
 }
@@ -120,9 +186,9 @@ int app_spawn(const char *name, int argc, char **argv, pthread_t *out_thread)
 int app_broadcast_event(uint32_t event, void *data)
 {
     int last_rc = 0;
-    for (const app_entry_t *e = __start_apps; e < __stop_apps; e++) {
-        if (e->on_event && ((e->roles & APP_ROLE_SERVICE) != 0u)) {
-            int rc = e->on_event(event, data);
+    for (const app_event_fn_t *fn = __start_app_event; fn < __stop_app_event; fn++) {
+        if (*fn) {
+            int rc = (*fn)(event, data);
             if (rc != 0) {
                 last_rc = rc;
             }
@@ -135,18 +201,18 @@ int app_broadcast_event(uint32_t event, void *data)
 #if ENABLE_SLEEP_HOOKS
 void app_notify_sleep(void)
 {
-    for (const app_entry_t *e = __start_apps; e < __stop_apps; e++) {
-        if (e->on_sleep) {
-            e->on_sleep();
+    for (const app_sleep_fn_t *fn = __start_app_sleep; fn < __stop_app_sleep; fn++) {
+        if (*fn) {
+            (*fn)();
         }
     }
 }
 
 void app_notify_wake(void)
 {
-    for (const app_entry_t *e = __start_apps; e < __stop_apps; e++) {
-        if (e->on_wake) {
-            e->on_wake();
+    for (const app_wake_fn_t *fn = __start_app_wake; fn < __stop_app_wake; fn++) {
+        if (*fn) {
+            (*fn)();
         }
     }
 }
@@ -171,16 +237,19 @@ void os_boot(void)
     run_init_range(__start_init_3, __stop_init_3);
 
 #if ENABLE_APP_HOOKS
-    for (const app_entry_t *e = __start_apps; e < __stop_apps; e++) {
-        if (e->on_init) {
-            e->on_init();
+    for (const app_init_fn_t *fn = __start_app_init; fn < __stop_app_init; fn++) {
+        if (*fn) {
+            (*fn)();
         }
     }
 #endif
 
     for (const app_entry_t *e = __start_apps; e < __stop_apps; e++) {
-        if ((e->roles & (APP_ROLE_DAEMON | APP_ROLE_ONESHOT)) != 0u && e->entry) {
-            app_spawn(e->name, 0, NULL, NULL);
+        if ((e->roles & (APP_ROLE_DAEMON | APP_ROLE_ONESHOT)) != 0u &&
+            e->entry && e->tcb && e->stack) {
+            sched_task_create_static(e->tcb, e->stack, e->stack_size,
+                                     e->priority, 1u, boot_entry_runner,
+                                     (void *)e, NULL);
         }
     }
 

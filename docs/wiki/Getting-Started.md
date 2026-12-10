@@ -57,37 +57,22 @@ ALL KERNEL TESTS PASSED
 
 ## 4. Boot KokoOS on Linux Host
 
-Now build and run the full OS image (`libkernel.a` + `libos.a` + `init/main.c` + apps).
+Now build and run the OS image (`libkernel.a` + `libos.a` + `init/main.c` + apps).
 
-By default, `Makefile` excludes `apps/template/` so you don't accidentally ship sample code in a real firmware image. Pass `WITH_TEMPLATE=1` to include it:
+By default, `Makefile` excludes `apps/template/` so you don't accidentally ship sample code in a real firmware image. Build your own app with `APPS=<name>` (or build the base OS with `make run`):
 
 ```sh
-make run WITH_TEMPLATE=1
+make run APPS=myapp
 ```
 
-**Expected output:**
+And inspect static `.text` / `.data` / `.bss` sizes at any time with:
 
-```text
-  APP  template
-  SKIP apps/wisp (no compile script)
-  LD  build/host/os
-[template] on_init hook
-[template] main() via write(STDOUT_FILENO)
-[template] discovered 3 app entry point(s)
-[template-worker] daemon tick
-[template-cmd] invoked argc=2 arg0=template-cmd
-[template] service event=1 data=hello-service
-[template] on_stop hook
-[template] on_sleep hook
-[template] on_wake hook
-[template-worker] done
+```sh
+make size
 ```
 
-Look closely at that output—it shows the entire OS lifecycle in action:
-1. `on_init hook` ran *before* any app thread started.
-2. `template`'s `main()` (`APP_ROLE_ONESHOT`) wrote to `STDOUT_FILENO` (fd `1`, bound to `/dev/tty0`), listed all 3 registered `.apps` entries, spawned `template-cmd` (`APP_ROLE_COMMAND`), broadcast event `1` to `APP_ROLE_SERVICE` entries, and exited (`on_stop hook`).
-3. `template-worker` (`APP_ROLE_DAEMON`) ran concurrently, called `usleep(5000u)`, triggering `on_sleep` / `on_wake` hooks around idle sleep, and finished.
-4. On `TARGET_HOST`, once all user tasks exit, the scheduler returns to `main()` and exits cleanly.
+> [!NOTE]
+> `APP_DEFINE(...)` and `ENTRY_DEFINE(...)` use positional arguments and emit per-entry static TCBs/stacks into `.bss.app_tcbs` and `.bss.app_stacks`, while lifecycle hooks (`APP_ON_INIT`, `APP_ON_EXIT`, `ENTRY_ON_EXIT`, `APP_ON_EVENT`, `APP_ON_SLEEP`, `APP_ON_WAKE`) live in separate `.app_*` sections.
 
 ---
 
@@ -96,11 +81,11 @@ Look closely at that output—it shows the entire OS lifecycle in action:
 Every key in `boards/host/config.mk` can be overridden on the `make` command line without editing any file:
 
 ```sh
-make run WITH_TEMPLATE=1 MAX_TASKS=16 SCHED_ROUND_ROBIN=0
+make run MAX_TASKS=16 MAX_DYNAMIC_TASKS=0 SCHED_ROUND_ROBIN=0 ENABLE_SLEEP_HOOKS=0
 ```
 
 > [!NOTE]
-> Setting `ENABLE_SLEEP_HOOKS=0`, `ENABLE_APP_HOOKS=0`, or `ENABLE_EVENTS=0` removes the corresponding hook fields from `app_entry_t` at compile time. Any app (such as `apps/template/src/main.c`) that initializes `.on_sleep` or `.on_wake` must guard those fields with `#if ENABLE_SLEEP_HOOKS` if you intend to build it with `ENABLE_SLEEP_HOOKS=0`.
+> `APP_ON_INIT()`, `APP_ON_EXIT()`, `ENTRY_ON_EXIT()`, `APP_ON_EVENT()`, `APP_ON_SLEEP()`, and `APP_ON_WAKE()` compile to uncalled `static inline` sinks (`APP_HOOK_NOOP_*`) when `ENABLE_APP_HOOKS=0`, `ENABLE_EVENTS=0`, or `ENABLE_SLEEP_HOOKS=0`—no `#if` guards are needed around either the hook functions or macro invocations, and unused hook functions are stripped cleanly by the compiler.
 
 ---
 
@@ -108,16 +93,17 @@ make run WITH_TEMPLATE=1 MAX_TASKS=16 SCHED_ROUND_ROBIN=0
 
 ### Option A: In-Tree App (Linked into the OS Image)
 
-1. Copy the reference template:
+1. Create an app directory (e.g. `apps/myapp/` with a `Makefile` modeled on `apps/template/Makefile`):
    ```sh
-   cp -r apps/template apps/myapp
+   mkdir -p apps/myapp/src
+   cp apps/template/Makefile apps/myapp/Makefile
    ```
-2. Edit `apps/myapp/src/main.c`. Update `.app` and `.name` in `APP_DEFINE(...)`:
+2. Write `apps/myapp/src/main.c` using `APP_DEFINE(name_str, fn, roles_val, prio_val, stack_bytes)`:
    ```c
    #include <stdio.h>
    #include <sys/app.h>
 
-   int main(int argc, char **argv)
+   static int myapp_main(int argc, char **argv)
    {
        (void)argc;
        (void)argv;
@@ -125,13 +111,7 @@ make run WITH_TEMPLATE=1 MAX_TASKS=16 SCHED_ROUND_ROBIN=0
        return 0;
    }
 
-   APP_DEFINE(
-       .app        = "myapp",
-       .name       = "myapp",
-       .roles      = APP_ROLE_ONESHOT,
-       .priority   = 8,
-       .stack_size = DEFAULT_STACK_SIZE
-   );
+   APP_DEFINE("myapp", myapp_main, APP_ROLE_ONESHOT, 8, DEFAULT_STACK_SIZE);
    ```
 3. Build and run only your app:
    ```sh
@@ -148,7 +128,7 @@ You can develop an app in its own Git repository without keeping the full OS tre
    make sync-sdk
    ```
 2. Copy `apps/template/` to a location outside KokoOS.
-3. Inside that standalone directory, `STANDALONE` defaults to `1`, which compiles `sdk/standalone.c` alongside your `src/` files:
+3. Inside that standalone directory, `STANDALONE` defaults to `1`, which compiles `sdk/standalone.c` (with optional `sdk/standalone.ld` for linker-section discovery) alongside your `src/` files:
    ```sh
    make run
    ```

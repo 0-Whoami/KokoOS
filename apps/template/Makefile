@@ -1,9 +1,34 @@
 APP_NAME   ?= $(notdir $(CURDIR))
 STANDALONE ?= 1
 
-C_SRCS   := $(shell find src -type f -name '*.c' 2>/dev/null)
-CPP_SRCS := $(shell find src -type f -name '*.cpp' 2>/dev/null)
-ASM_SRCS := $(shell find src -type f -name '*.S' 2>/dev/null)
+ifeq ($(OS),Windows_NT)
+HOST_EXE_EXT := .exe
+ifneq ($(findstring sh,$(SHELL)),)
+HOST_POSIX := 1
+else
+HOST_POSIX := 0
+endif
+else
+HOST_EXE_EXT :=
+HOST_POSIX   := 1
+endif
+
+rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
+
+ifeq ($(HOST_POSIX),1)
+MKDIR_P = mkdir -p $(1)
+RM_RF   = rm -rf $(1)
+RUN_CMD = ./$(1)
+else
+WINPATH = $(subst /,\,$(patsubst %/,%,$(1)))
+MKDIR_P = if not exist "$(call WINPATH,$(1))" mkdir "$(call WINPATH,$(1))"
+RM_RF   = $(foreach p,$(1),if exist "$(call WINPATH,$(p))" rmdir /s /q "$(call WINPATH,$(p))" &) exit /b 0
+RUN_CMD = "$(call WINPATH,$(1))"
+endif
+
+C_SRCS   := $(call rwildcard,src,*.c)
+CPP_SRCS := $(call rwildcard,src,*.cpp)
+ASM_SRCS := $(call rwildcard,src,*.S)
 
 ifeq ($(STANDALONE),0)
 # Integrated OS build
@@ -22,68 +47,99 @@ OBJS := $(patsubst %.c,$(OUT_DIR)/%.o,$(C_SRCS)) \
 all: $(APP_ARCHIVE)
 
 $(OUT_DIR)/%.o: %.c
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	$(CC) $(TARGET_CFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
 
 $(OUT_DIR)/%.o: %.cpp
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	$(CXX) $(TARGET_CXXFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
 
 $(OUT_DIR)/%.o: %.S
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	$(AS) $(TARGET_ASFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
 
 $(APP_ARCHIVE): $(OBJS)
-	@mkdir -p $(dir $@)
-	@rm -f $@
+	@$(call MKDIR_P,$(dir $@))
+	@$(call RM_RF,$@)
 	$(AR) rcs $@ $^
 
 clean:
-	rm -rf $(OUT_DIR)
+	@$(call RM_RF,$(OUT_DIR))
 
 -include $(OBJS:.o=.d)
 else
 # Standalone host build (after cloning template independently)
-CC       ?= gcc
-CXX      ?= g++
-AS       ?= gcc
-CFLAGS   ?= -std=c2x -O2 -Wall -Wextra -Werror
-CXXFLAGS ?= -std=c++2b -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti
-INC_DIR  ?= sdk/include
-OUT_DIR  := build
+CC         ?= gcc
+CXX        ?= g++
+AS         ?= gcc
+CFLAGS     ?= -std=c2x -O2 -Wall -Wextra -Werror
+CXXFLAGS   ?= -std=c++2b -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti
+INC_DIR    ?= sdk/include
+OUT_DIR    := build
+LINKER     := $(if $(strip $(CPP_SRCS)),$(CXX),$(CC))
+LINK_FLAGS := -T sdk/standalone.ld
 
 OBJS := $(patsubst %.c,$(OUT_DIR)/%.o,$(C_SRCS)) \
         $(patsubst %.cpp,$(OUT_DIR)/%.o,$(CPP_SRCS)) \
         $(patsubst %.S,$(OUT_DIR)/%.o,$(ASM_SRCS)) \
         $(OUT_DIR)/standalone.o
 
-.PHONY: all run clean
-all: $(OUT_DIR)/$(APP_NAME)
+TEST_C_SRCS   := $(sort $(wildcard tests/*.c))
+TEST_CPP_SRCS := $(sort $(wildcard tests/*.cpp))
+TEST_C_BINS   := $(patsubst tests/%.c,$(OUT_DIR)/tests/%$(HOST_EXE_EXT),$(TEST_C_SRCS))
+TEST_CPP_BINS := $(patsubst tests/%.cpp,$(OUT_DIR)/tests/%$(HOST_EXE_EXT),$(TEST_CPP_SRCS))
+TEST_BINS     := $(TEST_C_BINS) $(TEST_CPP_BINS)
+TEST_OBJS     := $(patsubst tests/%.c,$(OUT_DIR)/tests/%.o,$(TEST_C_SRCS)) \
+                 $(patsubst tests/%.cpp,$(OUT_DIR)/tests/%.o,$(TEST_CPP_SRCS))
+
+.PHONY: all run test clean
+all: $(OUT_DIR)/$(APP_NAME)$(HOST_EXE_EXT)
 
 $(OUT_DIR)/%.o: %.c
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	$(CC) $(CFLAGS) -MMD -MP -I$(INC_DIR) -c $< -o $@
 
 $(OUT_DIR)/%.o: %.cpp
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	$(CXX) $(CXXFLAGS) -MMD -MP -I$(INC_DIR) -c $< -o $@
 
 $(OUT_DIR)/%.o: %.S
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	$(AS) -x assembler-with-cpp -MMD -MP -I$(INC_DIR) -c $< -o $@
 
 $(OUT_DIR)/standalone.o: sdk/standalone.c
-	@mkdir -p $(dir $@)
+	@$(call MKDIR_P,$(dir $@))
 	$(CC) -std=c2x -O2 -Wall -Wextra -Werror -c $< -o $@
 
-$(OUT_DIR)/$(APP_NAME): $(OBJS)
-	$(CC) $^ -o $@
+$(OUT_DIR)/$(APP_NAME)$(HOST_EXE_EXT): $(OBJS)
+	$(LINKER) $^ $(LINK_FLAGS) -o $@
+
+$(OUT_DIR)/tests/%.o: tests/%.c
+	@$(call MKDIR_P,$(dir $@))
+	$(CC) $(CFLAGS) -MMD -MP -I$(INC_DIR) -c $< -o $@
+
+$(OUT_DIR)/tests/%.o: tests/%.cpp
+	@$(call MKDIR_P,$(dir $@))
+	$(CXX) $(CXXFLAGS) -MMD -MP -I$(INC_DIR) -c $< -o $@
+
+ifneq ($(strip $(TEST_C_BINS)),)
+$(TEST_C_BINS): $(OUT_DIR)/tests/%$(HOST_EXE_EXT): $(OUT_DIR)/tests/%.o $(OUT_DIR)/standalone.o
+	$(CC) $^ $(LINK_FLAGS) -o $@
+endif
+
+ifneq ($(strip $(TEST_CPP_BINS)),)
+$(TEST_CPP_BINS): $(OUT_DIR)/tests/%$(HOST_EXE_EXT): $(OUT_DIR)/tests/%.o $(OUT_DIR)/standalone.o
+	$(CXX) $^ $(LINK_FLAGS) -o $@
+endif
 
 run: all
-	./$(OUT_DIR)/$(APP_NAME)
+	@$(call RUN_CMD,$(OUT_DIR)/$(APP_NAME)$(HOST_EXE_EXT))
+
+test: $(TEST_BINS)
+	@$(foreach t,$(TEST_BINS),echo "=== RUN $(t) ===" && $(call RUN_CMD,$(t)) &&) true
 
 clean:
-	rm -rf $(OUT_DIR)
+	@$(call RM_RF,$(OUT_DIR))
 
--include $(OBJS:.o=.d)
+-include $(OBJS:.o=.d) $(TEST_OBJS:.o=.d)
 endif

@@ -37,16 +37,4 @@ static long tty_write(void *ctx, const void *buf, size_t count)
 #endif
 }
 
-static const file_ops_t tty_ops = {
-    .open  = NULL,
-    .close = NULL,
-    .read  = tty_read,
-    .write = tty_write,
-    .ioctl = NULL,
-};
-
-DEVICE_DEFINE(
-    .name = "tty0",
-    .ops  = &tty_ops,
-    .ctx  = NULL
-);
+DEVICE_DEFINE_SIMPLE("tty0", tty_read, tty_write);

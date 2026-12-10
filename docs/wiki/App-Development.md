@@ -1,6 +1,6 @@
 # Chapter 4: Application Development
 
-Applications in KokoOS are written in standard C (`-std=c2x` / C23), with optional C++ (`-std=c++2b`, `-fno-exceptions -fno-rtti`) and assembly (`.S`) sources. Each app can expose **one or multiple entry points**, combine roles with bitmasks, and run either linked inside the OS image (`STANDALONE=0`) or standalone on Linux (`STANDALONE=1`).
+Applications in KokoOS are written in standard C (`-std=c2x` / C23), with optional C++ (`-std=c++2b`, `-fno-exceptions -fno-rtti`) and assembly (`.S`) sources. Each app can expose **one or multiple entry points**, combine roles with bitmasks, emit exact-sized static TCBs/stacks, attach opt-in lifecycle hooks, and run either linked inside the OS image (`STANDALONE=0`) or standalone on Linux (`STANDALONE=1`).
 
 ---
 
@@ -11,107 +11,125 @@ apps/template/
 ├── Makefile          # Handles both STANDALONE=0 (OS) and STANDALONE=1 (host)
 ├── sdk/
 │   ├── include/      # Synced copy of kernel/include + usr/include + config.h
-│   └── standalone.c  # Minimal Linux host shim used only when STANDALONE=1
+│   ├── standalone.c  # Minimal Linux host shim (ucontext threads, 5B mutex, 2B condvar)
+│   └── standalone.ld # Optional linker script exporting .init_1..3, .devices, .apps, .app_*, .bss.app_*
 └── src/
     └── main.c        # App source (Makefile scans src/ recursively for *.c, *.cpp, *.S)
 ```
 
 - **In-tree OS build (`STANDALONE=0`)**: The root `Makefile` passes `SDK_FLAGS` pointing directly to the live `kernel/include/`, `usr/include/`, and `build/<target>/config_include/`, ignoring `sdk/standalone.c`.
-- **Standalone build (`STANDALONE=1`)**: Running `make run` inside a cloned app directory compiles `src/**/*.{c,cpp,S}` against `sdk/include/` and links `sdk/standalone.c`. Run `make sync-sdk` from the KokoOS root whenever OS/kernel headers change.
+- **Standalone build (`STANDALONE=1`)**: Compiling against `sdk/include/` and linking `sdk/standalone.c` provides cooperative `ucontext` scheduling, 5-byte `pthread_mutex_t` / 2-byte `pthread_cond_t` ABI compatibility, and a `weak` `main()` lifecycle runner. `sdk/standalone.c` declares `__start_*`/`__stop_*` section boundaries as `weak`, so linking with `sdk/standalone.ld` discovers all `.apps`, `.app_*`, and `.devices` sections automatically (while a plain test defining its own strong `main()` overrides the weak runner). Run `make sync-sdk` from the KokoOS root whenever OS/kernel headers change.
 
 ---
 
-## 2. Entry Points, Roles & Flags (`usr/include/sys/app.h`)
+## 2. Entry Points, Static Storage & Opt-In Hooks (`usr/include/sys/app.h`)
 
-An app registers entry points in the `.apps` ELF section using `APP_DEFINE(...)` (which binds `.entry = main`) and `ENTRY_DEFINE(...)` (for any additional entry functions).
+### Mental Model
+
+Every `APP_DEFINE*` or `ENTRY_DEFINE*` emits:
+1. A static `task_t` in `.bss.app_tcbs` (`aligned(8)`).
+2. A static `uint8_t[stack_bytes]` stack in `.bss.app_stacks` (`aligned(16)`, compile-time checked `>= 512u`).
+3. A compact `const app_entry_t` descriptor in `.apps` pointing to `tcb` and `stack`.
+
+Because `app_entry_t` stores **no hook pointers**, apps that do not register hooks pay zero `.rodata` cost, and disabling `ENABLE_APP_HOOKS`, `ENABLE_EVENTS`, or `ENABLE_SLEEP_HOOKS` turns `APP_ON_*` macros into uncalled `static inline` sinks (`APP_HOOK_NOOP_*`) that silence `-Wunused-function` while stripping the static hook functions completely.
 
 ### `APP_ROLE_*` Bitmasks (Combinable with `|`)
 
 | Role | Value | Behavior |
 |------|-------|----------|
-| `APP_ROLE_NONE` | `0` | No automatic role |
-| `APP_ROLE_DAEMON` | `1u << 0` | Auto-spawned as a detached `pthread` during `os_boot()` |
-| `APP_ROLE_ONESHOT` | `1u << 1` | Auto-spawned once during `os_boot()` and exits when done |
+| `APP_ROLE_NONE` | `0u` | No automatic role |
+| `APP_ROLE_DAEMON` | `1u << 0` | Auto-started during `os_boot()` via `sched_task_create_static()` (detached) |
+| `APP_ROLE_ONESHOT` | `1u << 1` | Auto-started once during `os_boot()` via `sched_task_create_static()` and exits when done |
 | `APP_ROLE_COMMAND` | `1u << 2` | Not started at boot; launched on demand via `app_spawn()` |
-| `APP_ROLE_SERVICE` | `1u << 3` | Eligible to receive events from `app_broadcast_event()` |
+| `APP_ROLE_SERVICE` | `1u << 3` | Marks an event/service entry |
 
 ### `APP_FLAG_*` Bitmasks
 
 | Flag | Value | Status |
 |------|-------|--------|
-| `APP_FLAG_NONE` | `0` | Default |
+| `APP_FLAG_NONE` | `0u` | Default |
 | `APP_FLAG_AUTO_RESTART` | `1u << 0` | Defined in `sys/app.h` (reserved for supervisor restart policy) |
 | `APP_FLAG_NEEDS_FPU` | `1u << 1` | Defined in `sys/app.h` (reserved for FPU-aware task tagging) |
 
-### `app_entry_t` Specification
+### Compact `app_entry_t` Specification
 
 ```c
 typedef struct app_entry {
-    const char *app;        /* Logical app name (e.g. "template") */
     const char *name;       /* Unique entry name used by app_find() / app_spawn() */
-    uint32_t    roles;      /* Bitmask of APP_ROLE_* */
-    uint32_t    flags;      /* Bitmask of APP_FLAG_* */
-    uint32_t    stack_size; /* Bytes; if < 512, DEFAULT_STACK_SIZE is used */
-    uint8_t     priority;   /* 0 = use pthread_attr_init default; > 0 sets priority */
     int       (*entry)(int argc, char **argv);
-#if ENABLE_APP_HOOKS
-    int       (*on_init)(void);
-    void      (*on_stop)(void);
-#if ENABLE_EVENTS
-    int       (*on_event)(uint32_t event, void *data);
-#endif
-#endif
-#if ENABLE_SLEEP_HOOKS
-    void      (*on_sleep)(void);
-    void      (*on_wake)(void);
-#endif
+    task_t     *tcb;        /* Points into .bss.app_tcbs */
+    void       *stack;      /* Points into .bss.app_stacks */
+    uint32_t    stack_size; /* Exact static stack size in bytes (>= 512) */
+    uint8_t     roles;      /* Bitmask of APP_ROLE_* */
+    uint8_t     flags;      /* Bitmask of APP_FLAG_* */
+    uint8_t     priority;   /* Task priority (0 = highest, < MAX_PRIORITIES - 1) */
+    uint8_t     reserved;
 } app_entry_t;
 ```
 
+### Entry Registration Macros
+
+| Macro | Signature | Behavior |
+|-------|-----------|----------|
+| `ENTRY_DEFINE_EX` | `ENTRY_DEFINE_EX(ident, name_str, fn, roles_val, flags_val, prio_val, stack_bytes)` | Asserts `stack_bytes >= 512u`, defines static `_app_tcb_<ident>` (`.bss.app_tcbs`), `_app_stk_<ident>` (`.bss.app_stacks`), and `_app_entry_<ident>` (`.apps`). |
+| `ENTRY_DEFINE` | `ENTRY_DEFINE(ident, name_str, fn, roles_val, prio_val, stack_bytes)` | Shorthand for `ENTRY_DEFINE_EX(..., APP_FLAG_NONE, ...)`. |
+| `APP_DEFINE_EX` | `APP_DEFINE_EX(name_str, fn, roles_val, flags_val, prio_val, stack_bytes)` | Invokes `ENTRY_DEFINE_EX(main, name_str, fn, roles_val, flags_val, prio_val, stack_bytes)` with the exact same `static int fn(int argc, char **argv)` signature as `ENTRY_DEFINE`. |
+| `APP_DEFINE` | `APP_DEFINE(name_str, fn, roles_val, prio_val, stack_bytes)` | Shorthand for `APP_DEFINE_EX(..., APP_FLAG_NONE, ...)`. |
+
 > [!NOTE]
-> `APP_DEFINE(...)` expands to `int main(int argc, char **argv); ENTRY_DEFINE(.entry = main, __VA_ARGS__)`. When the root `Makefile` renames `main` to `app_<name>_main` in `libapp_<name>.a`, the `.entry` relocation in `.apps` is updated automatically by `objcopy`.
+> Because `APP_DEFINE` registers a `static` entry function (e.g., `template_main`) instead of a global `main()`, multi-app OS builds never collide on `main` symbols (the root `Makefile` also retains an `objcopy` guard for external apps that export `main`).
+
+### Opt-In Hook Macros & Types
+
+| Macro | Type & Section | Config Gate | When It Runs |
+|-------|----------------|-------------|--------------|
+| `APP_ON_INIT(fn)` | `app_init_fn_t` (`int (*)(void)`) in `.app_init` | `ENABLE_APP_HOOKS` | Sequentially during `os_boot()`, after `.init_1..3` and before `DAEMON`/`ONESHOT` tasks start. |
+| `ENTRY_ON_EXIT(ident, fn_ptr)` | `app_exit_hook_t` (`{ const app_entry_t *entry; void (*fn)(void); }`) in `.app_exit` | `ENABLE_APP_HOOKS` | Immediately after `entry(argc, argv)` returns, for every hook where `h->entry == e` (pointer comparison, zero strings). Use `<ident>` from `ENTRY_DEFINE`. |
+| `APP_ON_EXIT(fn_ptr)` | Shorthand for `ENTRY_ON_EXIT(main, fn_ptr)` in `.app_exit` | `ENABLE_APP_HOOKS` | Immediately after the primary `APP_DEFINE()` entry returns. |
+| `APP_ON_EVENT(fn)` | `app_event_fn_t` (`int (*)(uint32_t event, void *data)`) in `.app_event` | `ENABLE_APP_HOOKS && ENABLE_EVENTS` | Synchronously in caller's thread when `app_broadcast_event(event, data)` is called. |
+| `APP_ON_SLEEP(fn)` | `app_sleep_fn_t` (`void (*)(void)`) in `.app_sleep` | `ENABLE_SLEEP_HOOKS` | Inside `sched_on_sleep_enter()` -> `app_notify_sleep()` before `arch_idle_sleep()`. |
+| `APP_ON_WAKE(fn)` | `app_wake_fn_t` (`void (*)(void)`) in `.app_wake` | `ENABLE_SLEEP_HOOKS` | Inside `sched_on_sleep_exit()` -> `app_notify_wake()` after `arch_idle_sleep()`. |
 
 ---
 
-## 3. Complete Multi-Entry Example (`apps/template/src/main.c`)
+## 3. Multi-Entry Example (`sys/app.h` Syntax)
 
 ```c
-#include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <sys/app.h>
 #include <unistd.h>
 
-static int template_on_init(void)   { printf("[template] on_init hook\n"); return 0; }
-static void template_on_stop(void)  { printf("[template] on_stop hook\n"); }
-static int template_on_event(uint32_t event, void *data) {
-    printf("[template] service event=%u data=%s\n",
-           (unsigned)event, data ? (const char *)data : "(null)");
+static int app_init_hook(void)   { printf("[demo] on_init\n"); return 0; }
+static void app_exit_hook(void)  { printf("[demo] on_exit\n"); }
+static int app_event_hook(uint32_t event, void *data)
+{
+    printf("[demo] event=%u data=%s\n", (unsigned)event, data ? (const char *)data : "(null)");
     return 0;
 }
-static void template_on_sleep(void) { printf("[template] on_sleep hook\n"); }
-static void template_on_wake(void)  { printf("[template] on_wake hook\n"); }
+static void app_sleep_hook(void) { printf("[demo] on_sleep\n"); }
+static void app_wake_hook(void)  { printf("[demo] on_wake\n"); }
 
-static int template_cmd(int argc, char **argv) {
-    printf("[template-cmd] invoked argc=%d arg0=%s\n",
-           argc, (argc > 0 && argv[0]) ? argv[0] : "(none)");
+static int demo_cmd(int argc, char **argv)
+{
+    printf("[demo-cmd] argc=%d arg0=%s\n", argc, (argc > 0 && argv[0]) ? argv[0] : "(none)");
     return 0;
 }
 
-static int template_worker(int argc, char **argv) {
+static int demo_worker(int argc, char **argv)
+{
     (void)argc; (void)argv;
-    printf("[template-worker] daemon tick\n");
     usleep(5000u);
-    printf("[template-worker] done\n");
     return 0;
 }
 
-int main(int argc, char **argv) {
+static int demo_main(int argc, char **argv)
+{
     (void)argc; (void)argv;
 
     pthread_t cmd_tid = 0;
-    char *cmd_argv[] = { "template-cmd", "status", NULL };
-    if (app_spawn("template-cmd", 2, cmd_argv, &cmd_tid) == 0) {
+    char *cmd_argv[] = { "demo-cmd", "status", NULL };
+    if (app_spawn("demo-cmd", 2, cmd_argv, &cmd_tid) == 0) {
         pthread_join(cmd_tid, NULL);
     }
 
@@ -119,30 +137,15 @@ int main(int argc, char **argv) {
     return 0;
 }
 
-APP_DEFINE(
-    .app        = "template",
-    .name       = "template",
-    .roles      = APP_ROLE_ONESHOT | APP_ROLE_SERVICE,
-    .priority   = 8,
-    .stack_size = DEFAULT_STACK_SIZE,
-    .on_init    = template_on_init,
-    .on_stop    = template_on_stop,
-    .on_event   = template_on_event,
-    .on_sleep   = template_on_sleep,
-    .on_wake    = template_on_wake
-);
+APP_DEFINE("demo", demo_main, APP_ROLE_ONESHOT | APP_ROLE_SERVICE, 8, DEFAULT_STACK_SIZE);
+ENTRY_DEFINE(worker, "demo-worker", demo_worker, APP_ROLE_DAEMON, 10, DEFAULT_STACK_SIZE);
+ENTRY_DEFINE(cmd, "demo-cmd", demo_cmd, APP_ROLE_COMMAND, 12, DEFAULT_STACK_SIZE);
 
-ENTRY_DEFINE(
-    .app = "template", .name = "template-worker",
-    .roles = APP_ROLE_DAEMON, .priority = 10, .stack_size = DEFAULT_STACK_SIZE,
-    .entry = template_worker
-);
-
-ENTRY_DEFINE(
-    .app = "template", .name = "template-cmd",
-    .roles = APP_ROLE_COMMAND, .priority = 12, .stack_size = DEFAULT_STACK_SIZE,
-    .entry = template_cmd
-);
+APP_ON_INIT(app_init_hook);
+APP_ON_EXIT(app_exit_hook);
+APP_ON_EVENT(app_event_hook);
+APP_ON_SLEEP(app_sleep_hook);
+APP_ON_WAKE(app_wake_hook);
 ```
 
 ---
@@ -153,19 +156,25 @@ ENTRY_DEFINE(
 |----------|-----------|----------|
 | `app_find` | `const app_entry_t *app_find(const char *name)` | Scans `.apps` for matching `e->name`; returns `NULL` if not found. |
 | `app_list` | `size_t app_list(const app_entry_t **out, size_t max_count)` | Copies up to `max_count` entry pointers into `out`; returns total entries in `.apps`. |
-| `app_spawn` | `int app_spawn(const char *name, int argc, char **argv, pthread_t *out_thread)` | Finds `name`, populates a slot in `boot_launch_args[MAX_TASKS]` (if `argc <= 0 \|\| !argv`, passes `argc=1, argv={name, NULL}`), creates a `pthread` (detached if `out_thread == NULL`, joinable otherwise). Returns `0` on success, `-1` if `name` is missing, or positive `errno` from `pthread_create`. |
-| `app_broadcast_event` | `int app_broadcast_event(uint32_t event, void *data)` | When `ENABLE_APP_HOOKS && ENABLE_EVENTS`, invokes `e->on_event(event, data)` on all entries with `APP_ROLE_SERVICE` and non-null `on_event`. Returns the last non-zero return code (or `0`). Compiles to a no-op inline returning `0` when disabled. |
+| `app_spawn` | `int app_spawn(const char *name, int argc, char **argv, pthread_t *out_thread)` | Finds `name`; if `argc > 0 && argv`, claims one of `spawn_slots[MAX_SPAWN_SLOTS]` (`4`, returns `-EAGAIN` if full). Uses `sched_task_create_static(e->tcb, e->stack, ...)` when `e->tcb->state == TASK_UNUSED`; otherwise falls back to `pthread_create()` if `MAX_DYNAMIC_TASKS > 0` (or returns `-EBUSY` if `MAX_DYNAMIC_TASKS == 0`). Returns `-1` if `name` is missing. |
+| `app_broadcast_event` | `int app_broadcast_event(uint32_t event, void *data)` | When `ENABLE_APP_HOOKS && ENABLE_EVENTS`, invokes every handler in `.app_event`, returning the last non-zero return code (or `0`). Compiles to a no-op inline returning `0` when disabled. |
+| `app_notify_sleep` / `app_notify_wake` | `void app_notify_sleep(void)` / `void app_notify_wake(void)` | Iterates `.app_sleep` / `.app_wake` when `ENABLE_SLEEP_HOOKS=1`; no-op inlines when `0`. |
 
 ---
 
-## 5. Hook Lifecycle & Compile-Time Gating
+## 5. C++23 Zero-Cost SDK (`usr/include/sys/app.hpp`)
 
-| Hook | Config Gate | When It Runs |
-|------|-------------|--------------|
-| `on_init(void)` | `ENABLE_APP_HOOKS` | Sequentially during `os_boot()`, after `.init_1..3` and before `DAEMON`/`ONESHOT` threads spawn. |
-| `on_stop(void)` | `ENABLE_APP_HOOKS` | Immediately after `entry(argc, argv)` returns inside `app_thread_runner()`. |
-| `on_event(event, data)` | `ENABLE_APP_HOOKS && ENABLE_EVENTS` | Synchronously in the caller's thread when `app_broadcast_event()` is called. |
-| `on_sleep(void)` / `on_wake(void)` | `ENABLE_SLEEP_HOOKS` | Called by `sched_on_sleep_enter()` / `sched_on_sleep_exit()` around `arch_idle_sleep()`. |
+C++ apps compiled with `-std=c++2b -fno-exceptions -fno-rtti` can include `<sys/app.hpp>`, which places non-polymorphic, zero-overhead wrappers inside `namespace os`:
+
+| Symbol | Backing Primitive / Invariant | Methods / Notes |
+|--------|-------------------------------|-----------------|
+| `os::is_pow2(n)` / `os::valid_stack_size(bytes)` | `consteval bool` | Compile-time validation helpers (`bytes >= 512u && (bytes % 8u) == 0u`). |
+| `os::Mutex` | Wraps `pthread_mutex_t` (`static_assert(sizeof(Mutex) == 5u)`) | Non-copyable/non-movable, `constexpr` default ctor, `lock()`, `try_lock()`, `unlock()`, `native_handle()`. |
+| `os::MutexGuard` | RAII lock guard over `os::Mutex &` | Acquires in ctor, unlocks in dtor; non-copyable/non-movable. |
+| `os::CondVar` | Wraps `pthread_cond_t` (`#if ENABLE_CONDVAR`) | `wait(Mutex &)`, `signal()`, `broadcast()`, `native_handle()`. |
+| `os::File` | Move-only RAII wrapper over `int fd` (`sizeof(File) == sizeof(int)`) | `File::open(path, flags)`, `close()`, `read()`, `write()`, `ioctl()`, `fd()`, `is_open()`, `operator bool()`, `release()`. |
+| `os::SpscQueue<T, N>` | Lock-free ring (`N` power of 2 in `[2, 2^31]`) | `__atomic` acquire/release `push(const T &)`, `pop(T &)`, `empty()`, `full()`, `size()`, `consteval capacity()`. |
+| `os::EventFlags` | 4-byte atomic bitmask (`sizeof(EventFlags) == 4`) | `set(mask)`, `clear(mask)`, `get()`, `try_take(mask, all, out_bits)` via `__atomic` CAS loop. |
 
 ---
 

@@ -8,25 +8,21 @@
 #include "sys/ioctl.h"
 #include "unistd.h"
 
+_Static_assert(MAX_FILES >= 0, "MAX_FILES must be non-negative");
+_Static_assert((O_RDONLY | O_WRONLY | O_RDWR | O_NONBLOCK) <= 0xFFFFu,
+               "O_* flags must fit in uint16_t");
+
 extern const device_t __start_devices[];
 extern const device_t __stop_devices[];
 
+#if MAX_FILES > 0
 typedef struct {
     const device_t *dev;
-    int             flags;
-    uint8_t         in_use;
+    uint16_t        flags;
 } file_desc_t;
 
 static file_desc_t fd_table[MAX_FILES];
-
-static file_desc_t *fd_lookup(int fd)
-{
-    if (fd < 0 || fd >= MAX_FILES || !fd_table[fd].in_use) {
-        errno = EINVAL;
-        return NULL;
-    }
-    return &fd_table[fd];
-}
+#endif
 
 const device_t *device_find(const char *name)
 {
@@ -41,8 +37,34 @@ const device_t *device_find(const char *name)
     return NULL;
 }
 
+static const device_t *fd_resolve(int fd)
+{
+#if MAX_FILES == 0
+    if (fd >= 0 && fd <= 2) {
+        const device_t *dev = device_find("tty0");
+        if (dev && dev->ops) {
+            return dev;
+        }
+    }
+    errno = EINVAL;
+    return NULL;
+#else
+    if (fd < 0 || fd >= MAX_FILES || !fd_table[fd].dev) {
+        errno = EINVAL;
+        return NULL;
+    }
+    return fd_table[fd].dev;
+#endif
+}
+
 int sys_open(const char *path, int flags)
 {
+#if MAX_FILES == 0
+    (void)path;
+    (void)flags;
+    errno = ENOMEM;
+    return -1;
+#else
     if (!path || os_strncmp(path, "/dev/", 5u) != 0) {
         errno = ENOENT;
         return -1;
@@ -56,7 +78,7 @@ int sys_open(const char *path, int flags)
 
     int slot = -1;
     for (int i = 3; i < MAX_FILES; i++) {
-        if (!fd_table[i].in_use) {
+        if (!fd_table[i].dev) {
             slot = i;
             break;
         }
@@ -74,23 +96,23 @@ int sys_open(const char *path, int flags)
         }
     }
 
-    fd_table[slot].dev    = dev;
-    fd_table[slot].flags  = flags;
-    fd_table[slot].in_use = 1u;
+    fd_table[slot].dev   = dev;
+    fd_table[slot].flags = (uint16_t)flags;
     return slot;
+#endif
 }
 
 long sys_read(int fd, void *buf, size_t count)
 {
-    file_desc_t *desc = fd_lookup(fd);
-    if (!desc) {
+    const device_t *dev = fd_resolve(fd);
+    if (!dev) {
         return -1;
     }
-    if (!desc->dev->ops->read) {
+    if (!dev->ops->read) {
         errno = ENOSYS;
         return -1;
     }
-    long n = desc->dev->ops->read(desc->dev->ctx, buf, count);
+    long n = dev->ops->read(dev->ctx, buf, count);
     if (n < 0) {
         errno = (int)(-n);
         return -1;
@@ -100,15 +122,15 @@ long sys_read(int fd, void *buf, size_t count)
 
 long sys_write(int fd, const void *buf, size_t count)
 {
-    file_desc_t *desc = fd_lookup(fd);
-    if (!desc) {
+    const device_t *dev = fd_resolve(fd);
+    if (!dev) {
         return -1;
     }
-    if (!desc->dev->ops->write) {
+    if (!dev->ops->write) {
         errno = ENOSYS;
         return -1;
     }
-    long n = desc->dev->ops->write(desc->dev->ctx, buf, count);
+    long n = dev->ops->write(dev->ctx, buf, count);
     if (n < 0) {
         errno = (int)(-n);
         return -1;
@@ -118,29 +140,31 @@ long sys_write(int fd, const void *buf, size_t count)
 
 int sys_close(int fd)
 {
-    file_desc_t *desc = fd_lookup(fd);
-    if (!desc) {
+    const device_t *dev = fd_resolve(fd);
+    if (!dev) {
         return -1;
     }
-    if (desc->dev->ops->close) {
-        desc->dev->ops->close(desc->dev->ctx);
+    if (dev->ops->close) {
+        dev->ops->close(dev->ctx);
     }
-    desc->dev    = NULL;
-    desc->in_use = 0u;
+#if MAX_FILES > 0
+    fd_table[fd].dev   = NULL;
+    fd_table[fd].flags = 0;
+#endif
     return 0;
 }
 
 int sys_ioctl(int fd, unsigned long request, void *arg)
 {
-    file_desc_t *desc = fd_lookup(fd);
-    if (!desc) {
+    const device_t *dev = fd_resolve(fd);
+    if (!dev) {
         return -1;
     }
-    if (!desc->dev->ops->ioctl) {
+    if (!dev->ops->ioctl) {
         errno = ENOSYS;
         return -1;
     }
-    int rc = desc->dev->ops->ioctl(desc->dev->ctx, request, arg);
+    int rc = dev->ops->ioctl(dev->ctx, request, arg);
     if (rc < 0) {
         errno = -rc;
         return -1;
@@ -164,26 +188,27 @@ int sys_usleep(uint32_t usec)
     return 0;
 }
 
+#if MAX_FILES > 0
 static int fs_init(void)
 {
     for (int i = 0; i < MAX_FILES; i++) {
-        fd_table[i].dev    = NULL;
-        fd_table[i].flags  = 0;
-        fd_table[i].in_use = 0u;
+        fd_table[i].dev   = NULL;
+        fd_table[i].flags = 0;
     }
 
     const device_t *tty = device_find("tty0");
-    if (tty) {
-        for (int fd = 0; fd <= 2; fd++) {
-            fd_table[fd].dev    = tty;
-            fd_table[fd].flags  = (fd == 0) ? O_RDONLY : O_WRONLY;
-            fd_table[fd].in_use = 1u;
+    if (tty && tty->ops) {
+        int stdio_count = MAX_FILES < 3 ? MAX_FILES : 3;
+        for (int fd = 0; fd < stdio_count; fd++) {
+            fd_table[fd].dev   = tty;
+            fd_table[fd].flags = (uint16_t)((fd == 0) ? O_RDONLY : O_WRONLY);
         }
     }
     return 0;
 }
 
 INIT_FS(fs_init);
+#endif
 
 #if !TARGET_HOST
 int  open(const char *path, int flags) __attribute__((alias("sys_open")));

@@ -4,12 +4,12 @@
 
 ## Highlights
 
-- **Zero-Overhead Compile-Time Configuration**: Target capabilities, static pool sizes, hooks, and hardware accelerators resolve at compile time via generated `config.h` constants (`#if`, `_Static_assert`). Disabled features emit zero code and zero runtime branches.
-- **Pure `Makefile` Build**: Building requires only `make`, `gcc`, and `binutils` (`ar`, `objcopy`, `ld`). Host Python is strictly optional (only invoked if a board provides `prepare.py` or an app uses `build.py`).
+- **Zero-Unused-Overhead & Linker-Section Packing**: Target capabilities, static pool sizes (`MAX_DYNAMIC_TASKS=0`, `MAX_FILES=0`), kernel features (`ENABLE_TASK_JOIN`, `ENABLE_TASK_ERRNO`, `ENABLE_CONDVAR`, `ENABLE_PRINTF_64`), and hardware accelerators resolve at compile time via generated `config.h` constants (`#if`, `_Static_assert`). Apps emit per-entry TCBs/stacks into `.bss.app_tcbs`/`.bss.app_stacks` and opt-in hooks into `.app_init`/`.app_exit`/`.app_event`/`.app_sleep`/`.app_wake`, so unused features and pools emit zero code and zero RAM.
+- **Portable Pure-`Makefile` Cross-Compilation**: Building uses pure GNU Make (`rwildcard` with zero `find`/`grep`/`sh -c` dependency) across Linux, macOS, and Windows hosts, with shared `boards/common/toolchain.mk` supporting both GCC (`TOOLCHAIN=gcc`, `CROSS_COMPILE=...`) and Clang/LLVM (`TOOLCHAIN=clang`, `LLVM_TRIPLE=...`). Host Python is strictly optional (only invoked if a board provides `prepare.py` or an app uses `build.py`).
 - **Independent Kernel Submodule**: `kernel/` (`KokoOS_kernel`) has zero dependencies on the OS layer or apps and passes its own standalone test suite (`make test`).
-- **Unix/Linux Workflow**: Familiar directory layout (`init/`, `fs/`, `drivers/`, `lib/libc/`, `usr/include/`) and POSIX-style APIs (`pthread_create`, `open`, `read`, `write`, `close`, `ioctl`, `errno`, `sleep`, `usleep`).
-- **Multi-Entry, Multi-Role Apps**: Apps register one or more entry points in `.apps` with combinable roles (`APP_ROLE_DAEMON | APP_ROLE_SERVICE | APP_ROLE_COMMAND | APP_ROLE_ONESHOT`) and optional lifecycle/sleep/event hooks—with zero heap allocation.
-- **Independent App Development**: Clone `apps/template/` standalone with `sdk/include/` and build with `make run`, or drop an app into `apps/` for automatic header syncing and single-image linking.
+- **Unix/Linux Workflow & Lock-Free IPC**: Familiar directory layout (`init/`, `fs/`, `drivers/`, `lib/libc/`, `usr/include/`) with POSIX-style APIs (`pthread_create`, `open`, `read`, `write`, `close`, `ioctl`, `errno`, `sleep`, `usleep`), compile-time typed SPSC rings (`sys/spsc.h`), event flags/wait groups (`sys/event.h`), zero-copy IPC channels (`sys/ipc.h`), and zero-cost C++23 wrappers (`sys/app.hpp`).
+- **Multi-Entry, Multi-Role Apps**: Apps register entry points in `.apps` with `APP_DEFINE` / `ENTRY_DEFINE` and combinable roles (`APP_ROLE_DAEMON | APP_ROLE_SERVICE | APP_ROLE_COMMAND | APP_ROLE_ONESHOT`) plus opt-in `APP_ON_*` hooks—with zero heap allocation.
+- **Independent App Development**: Clone `apps/template/` standalone with `sdk/include/` and `sdk/standalone.{c,ld}` to build with `make run`, or drop an app into `apps/` for automatic header syncing (`make sync-sdk`) and single-image linking.
 
 ## Quick Start (Linux Host — No Hardware Required)
 
@@ -21,8 +21,11 @@ cd KokoOS
 # Run standalone kernel unit tests
 make test
 
-# Build and run the OS with the reference template app
-make run WITH_TEMPLATE=1
+# Build and run the OS (add APPS=<app> or WITH_TEMPLATE=1)
+make run
+
+# Inspect static text/data/bss sizes
+make size
 
 # Cross-compile for ARMv7E-M (Cortex-M4)
 make ARCH=arm
@@ -33,19 +36,19 @@ make sync-sdk
 
 ## Repository Structure
 
-| Path           | Purpose                                                                                                       |
-| -------------- | ------------------------------------------------------------------------------------------------------------- |
-| `kernel/`      | Independent RTOS kernel submodule (`arch/`, `include/`, `src/`, `tests/`, `docs/`)                            |
-| `init/`        | OS boot sequence (`os_boot`), initcall runner, app launcher & hook dispatch                                   |
-| `fs/`          | Static `/dev` file descriptor table (`MAX_FILES`) and Unix I/O dispatch (`sys_open`, `sys_read`, `sys_write`) |
-| `drivers/`     | Hardware & host-simulated device drivers (`/dev/tty0`)                                                        |
-| `lib/libc/`    | Minimal zero-heap freestanding C library (`string.c`, `stdio.c`, `stdlib.c`)                                  |
-| `usr/include/` | Public Unix-style OS headers (`unistd.h`, `fcntl.h`, `sys/app.h`, `sys/device.h`, etc.)                       |
-| `boards/`      | Target board configurations (`host`, `armv7em_qemu`) and linker scripts                                       |
-| `apps/`        | Application modules (`apps/template/`, etc.)                                                                  |
-| `Makefile`     | GNU Make build orchestrator, `config.h` generator, and SDK header sync                                        |
-| `docs/wiki/`   | Full KokoOS documentation book and specifications                                                             |
-| `AGENTS.md`    | Coding and mandatory documentation guidelines                                                                 |
+| Path           | Purpose                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `kernel/`      | Independent RTOS kernel submodule (`arch/`, `include/`, `src/`, `tests/`, `docs/`)                                                    |
+| `init/`        | OS boot sequence (`os_boot`), `.init_1..3` runner, static app launcher & `.app_*` hook dispatch                                       |
+| `fs/`          | Static `/dev` file descriptor table (`MAX_FILES`, or zero-RAM stdio-only at `0`) and Unix I/O dispatch (`sys_open`, `sys_read`, etc.)   |
+| `drivers/`     | Hardware & host-simulated device drivers (`/dev/tty0`)                                                                                |
+| `lib/libc/`    | Minimal zero-heap freestanding C library (`string.c`, `stdio.c` with `ENABLE_PRINTF_64`, `stdlib.c`)                                  |
+| `usr/include/` | Public Unix-style OS headers (`unistd.h`, `fcntl.h`, `sys/app.h`, `sys/app.hpp`, `sys/device.h`, `sys/ioctl.h`, `sys/spsc.h`, `sys/event.h`, `sys/ipc.h`) |
+| `boards/`      | Target board configurations (`host`, `armv7em_qemu`), `common/toolchain.mk`, and linker scripts                                        |
+| `apps/`        | Application modules (`apps/template/`, etc.)                                                                                          |
+| `Makefile`     | GNU Make build orchestrator, `config.h` generator, `size` report, and SDK header sync                                                 |
+| `docs/wiki/`   | Full KokoOS documentation book and specifications                                                                                     |
+| `AGENTS.md`    | Coding and mandatory documentation guidelines                                                                                         |
 
 ## Documentation
 
