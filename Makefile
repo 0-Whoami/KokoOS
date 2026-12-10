@@ -47,10 +47,10 @@ include boards/$(TARGET)/config.mk
 
 CONFIG_KEYS := \
 	TARGET_HOST TARGET_ARMV7EM TICK_HZ MAX_TASKS MAX_DYNAMIC_TASKS MAX_PRIORITIES MAX_FILES \
-	DEFAULT_STACK_SIZE IDLE_STACK_SIZE SCHED_ROUND_ROBIN MUTEX_PRIORITY_INHERIT \
-	ENABLE_APP_HOOKS ENABLE_SLEEP_HOOKS ENABLE_EVENTS ENABLE_PRINTF_64 \
+	DEFAULT_STACK_SIZE IDLE_STACK_SIZE SCHED_ROUND_ROBIN SCHED_RR_TICKS MUTEX_PRIORITY_INHERIT \
+	ENABLE_APP_HOOKS ENABLE_SLEEP_HOOKS ENABLE_EVENTS ENABLE_PRINTF_64 PRINTF_BUF_SIZE \
 	ENABLE_TASK_JOIN ENABLE_TASK_ERRNO ENABLE_CONDVAR ENABLE_STACK_GUARD MAX_SPAWN_SLOTS \
-	HAS_FPU HAS_MPU HAS_DMA HAS_DSP HAS_CRC KERNEL_IRQ_PRIO
+	ENABLE_FD_ACCESS_CHECK CRC32_FAST HAS_FPU HAS_MPU HAS_DMA HAS_DSP HAS_CRC KERNEL_IRQ_PRIO
 
 define CONFIG_CONTENT
 #ifndef CONFIG_H
@@ -85,7 +85,9 @@ ASM_OBJS   := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(ASM_SRCS)))
 
 KERNEL_LIB := $(BUILD_DIR)/libkernel.a
 OS_LIB     := $(BUILD_DIR)/libos.a
-TEST_BIN   := $(BUILD_DIR)/test_kernel$(HOST_EXE_EXT)
+TEST_BIN     := $(BUILD_DIR)/test_kernel$(HOST_EXE_EXT)
+BENCH_BIN    := $(BUILD_DIR)/bench_kernel$(HOST_EXE_EXT)
+BENCH_OS_BIN := $(BUILD_DIR)/bench_os$(HOST_EXE_EXT)
 
 # --- App discovery ---
 ALL_APP_DIRS := $(patsubst apps/%/,%,$(dir $(wildcard apps/*/)))
@@ -112,7 +114,7 @@ COMMA := ,
 TEMPLATE_C_SRCS   := $(call rwildcard,apps/template/src,*.c)
 TEMPLATE_CPP_SRCS := $(call rwildcard,apps/template/src,*.cpp)
 
-.PHONY: all test run sync-sdk size stack-usage docs clean FORCE
+.PHONY: all test bench run sync-sdk size stack-usage docs clean FORCE
 
 all: $(OUT_BIN) compile_commands.json
 
@@ -147,7 +149,12 @@ $(filter $(OBJ_DIR)/kernel/%,$(STD_C_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/
 	@echo "  CC  $<"
 	@$(CC) $(CFLAGS) -MMD -MP $(KRN_FLAGS) -c $< -o $@
 
-$(filter-out $(OBJ_DIR)/kernel/%,$(STD_C_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
+$(OBJ_DIR)/lib/libc/string.o: lib/libc/string.c $(CFG_INC_DIR)/config.h
+	@$(call MKDIR_P,$(dir $@))
+	@echo "  CC  $<"
+	@$(CC) $(CFLAGS) $(LIBC_STR_CFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
+
+$(filter-out $(OBJ_DIR)/kernel/% $(OBJ_DIR)/lib/libc/string.o,$(STD_C_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
 	@$(call MKDIR_P,$(dir $@))
 	@echo "  CC  $<"
 	@$(CC) $(CFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
@@ -178,8 +185,8 @@ $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_AR       := $(AR)
 $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_NM       := $(NM)
 $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_OBJCOPY  := $(OBJCOPY)
 $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_SIZE     := $(SIZE)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CFLAGS   := $(CFLAGS)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CXXFLAGS := $(CXXFLAGS)
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CFLAGS   := $(filter-out -flto,$(CFLAGS))
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CXXFLAGS := $(filter-out -flto,$(CXXFLAGS))
 $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_ASFLAGS  := $(ASFLAGS)
 $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export SDK_FLAGS       := $(INC_FLAGS)
 $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export APP_OUT         := $(CURDIR)/$(BUILD_DIR)/apps/$(1)
@@ -209,6 +216,21 @@ test: $(KERNEL_LIB) $(CFG_INC_DIR)/config.h compile_commands.json
 	@$(CC) $(CFLAGS) $(KRN_FLAGS) kernel/tests/test_kernel.c \
 		$(KERNEL_LIB) $(LDFLAGS) -o $(TEST_BIN)
 	@$(call RUN_CMD,$(TEST_BIN))
+
+bench: $(KERNEL_LIB) $(OS_LIB) $(CFG_INC_DIR)/config.h
+	@echo "  BENCH $(BENCH_BIN)"
+	@$(CC) $(CFLAGS) $(KRN_FLAGS) kernel/tests/bench_kernel.c \
+		$(KERNEL_LIB) $(LDFLAGS) -o $(BENCH_BIN)
+	@echo "  BENCH $(BENCH_OS_BIN)"
+	@$(CC) $(CFLAGS) $(INC_FLAGS) -c tools/bench_os.c -o $(OBJ_DIR)/bench_os.o
+	@$(CC) $(LDFLAGS) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(OBJ_DIR)/bench_os.o \
+		-Wl,--whole-archive $(OS_LIB) -Wl,--no-whole-archive \
+		$(KERNEL_LIB) -o $(BENCH_OS_BIN)
+ifneq ($(CPU_ARCH),host)
+	$(error "make bench execution is only supported on host target")
+endif
+	@$(call RUN_CMD,$(BENCH_BIN))
+	@$(call RUN_CMD,$(BENCH_OS_BIN))
 
 run: all
 ifneq ($(CPU_ARCH),host)

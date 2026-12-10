@@ -267,8 +267,14 @@ typedef struct spsc_ring {
     uint32_t tail; /**< Monotonic consumer byte read cursor. */
 } spsc_ring_t;
 
+/** @brief Alias-safe machine-word type for aligned SPSC ring copies. */
+typedef uintptr_t __attribute__((__may_alias__)) spsc_word_t;
+
 /**
  * @brief Internal byte-copy helper avoiding a libc `memcpy` dependency.
+ *
+ * Uses `uintptr_t` word copies when `dst` and `src` are mutually word-aligned
+ * and `n >= sizeof(uintptr_t)`, with byte prologue/epilogue for unaligned heads/tails.
  *
  * @param dst Destination byte buffer.
  * @param src Source byte buffer.
@@ -276,8 +282,23 @@ typedef struct spsc_ring {
  */
 static inline void spsc_copy_bytes_(uint8_t *dst, const uint8_t *src, size_t n)
 {
-    for (size_t i = 0u; i < n; i++) {
-        dst[i] = src[i];
+    if (n >= sizeof(uintptr_t) &&
+        (((uintptr_t)dst ^ (uintptr_t)src) & (sizeof(uintptr_t) - 1u)) == 0u) {
+        while (((uintptr_t)dst & (sizeof(uintptr_t) - 1u)) != 0u) {
+            *dst++ = *src++;
+            n--;
+        }
+        spsc_word_t *dw = (spsc_word_t *)(void *)dst;
+        const spsc_word_t *sw = (const spsc_word_t *)(const void *)src;
+        while (n >= sizeof(uintptr_t)) {
+            *dw++ = *sw++;
+            n -= sizeof(uintptr_t);
+        }
+        dst = (uint8_t *)dw;
+        src = (const uint8_t *)sw;
+    }
+    while (n-- > 0u) {
+        *dst++ = *src++;
     }
 }
 

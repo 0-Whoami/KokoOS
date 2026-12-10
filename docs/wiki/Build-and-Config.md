@@ -12,6 +12,7 @@ KokoOS uses a portable root `Makefile` with **zero mandatory Python** and **zero
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `make` (or `make all`) | Generates `config.h` and `compile_commands.json`, compiles `libkernel.a`, `libos.a`, `init/main.c`, and discovered apps, and links `OUT_BIN` (`build/host/os` or `build/armv7em_qemu/os.elf` + `os.bin`). |
 | `make test`            | Builds `libkernel.a` standalone and compiles + runs `kernel/tests/test_kernel.c` (`build/host/test_kernel`).                                                                                              |
+| `make bench`           | Builds and runs standalone kernel (`kernel/tests/bench_kernel.c`) and OS/libc/IPC (`tools/bench_os.c`) microbenchmarks on host (`CPU_ARCH == host`).                                                      |
 | `make run`             | Runs `all` and executes `./build/host/os`. Errors if `CPU_ARCH != host`.                                                                                                                                  |
 | `make sync-sdk`        | Copies `kernel/include/`, `usr/include/`, and `build/<target>/config_include/config.h` into `apps/template/sdk/include/`.                                                                                 |
 | `make size`            | Builds `libkernel.a`, `libos.a`, and `init/main.o`, prints per-object section sizes via `$(SIZE)`, and also runs `$(SIZE) $(OUT_BIN)` if linked.                                                          |
@@ -30,6 +31,8 @@ KokoOS uses a portable root `Makefile` with **zero mandatory Python** and **zero
 | `LLVM_TRIPLE`   | _(board)_ | Target triple passed to `clang` when `TOOLCHAIN=clang` (e.g., `armv7em-none-eabihf`).              |
 | `WITH_TEMPLATE` | `0`       | Set `WITH_TEMPLATE=1` to include `apps/template/` in the build.                                    |
 | `APPS`          | _(unset)_ | Explicitly select app names (e.g., `APPS=myapp` or `APPS="app1 app2"`). Overrides `WITH_TEMPLATE`. |
+| `OPT_LEVEL`     | `-O2` (`host`) / `-Os` (ARM) | Optimization flag passed to `CFLAGS`/`CXXFLAGS`/`HAL_CFLAGS` (`-Os`, `-O2`, `-O3`).   |
+| `ENABLE_LTO`    | `0`       | Set `ENABLE_LTO=1` to enable `-flto` across kernel/OS/init (`gcc-ar`/`gcc-nm` for GCC).            |
 
 ---
 
@@ -41,7 +44,7 @@ Every board defines `?=` defaults in `boards/<target>/config.mk`. Because they u
 make run MAX_TASKS=16 MAX_DYNAMIC_TASKS=0 ENABLE_SLEEP_HOOKS=0
 ```
 
-`Makefile` writes all 26 `CONFIG_KEYS` into `build/<target>/config_include/config.h` using GNU Make's built-in `$(file ...)` and compares against the existing file (`cmp -s`) so unchanged headers do not trigger unnecessary rebuilds.
+`Makefile` writes all 30 `CONFIG_KEYS` into `build/<target>/config_include/config.h` using GNU Make's built-in `$(file ...)` and compares against the existing file (`cmp -s`) so unchanged headers do not trigger unnecessary rebuilds.
 
 If `config.h` is ever omitted (e.g., standalone kernel compilation), `kernel/include/config_defaults.h` provides safe fallbacks and enforces compile-time invariants via `_Static_assert`.
 
@@ -61,16 +64,20 @@ If `config.h` is ever omitted (e.g., standalone kernel compilation), `kernel/inc
 | `DEFAULT_STACK_SIZE`     | `65536`        | `2048`                 | `2048`                    | Default dynamic thread stack size in bytes. **Invariant:** `DEFAULT_STACK_SIZE >= 512`.                                   |
 | `IDLE_STACK_SIZE`        | `8192`         | `512`                  | `8192` (`HOST`) / `512`   | Dedicated idle task stack size in bytes. **Invariant:** `IDLE_STACK_SIZE >= 256`.                                         |
 | `SCHED_ROUND_ROBIN`      | `1`            | `1`                    | `1`                       | `1` rotates equal-priority tasks on tick/yield; `0` disables round-robin rotation.                                        |
+| `SCHED_RR_TICKS`         | `1`            | `1`                    | `1`                       | Number of ticks per equal-priority round-robin slice (`1` rotates every tick). **Invariant:** `SCHED_RR_TICKS >= 1`.      |
 | `MUTEX_PRIORITY_INHERIT` | `1`            | `1`                    | `1`                       | `1` boosts mutex owner priority to prevent priority inversion; `0` omits `base_priority` from `task_t`.                   |
 | `ENABLE_APP_HOOKS`       | `1`            | `1`                    | `1`                       | `1` enables `.app_init` / `.app_exit` dispatch; `0` compiles `APP_ON_INIT`/`APP_ON_EXIT`/`ENTRY_ON_EXIT` to no-ops. |
 | `ENABLE_SLEEP_HOOKS`     | `1`            | `1`                    | `1`                       | `1` enables `.app_sleep` / `.app_wake` dispatch around `arch_idle_sleep()`; `0` compiles `APP_ON_SLEEP`/`APP_ON_WAKE` to no-ops. |
 | `ENABLE_EVENTS`          | `1`            | `1`                    | `1`                       | `1` enables `.app_event` dispatch and `app_broadcast_event()`; `0` makes `app_broadcast_event()` a no-op inline.          |
 | `ENABLE_PRINTF_64`       | `1`            | `0`                    | `0`                       | `1` enables 64-bit integer formatting and `l`/`ll` modifiers in `os_vsnprintf()`; `0` restricts formatting to 32-bit.       |
-| `ENABLE_TASK_JOIN`       | `1`            | `1`                    | `1`                       | `1` enables `sched_task_join()` / `pthread_join()` and `joiner`/`exit_value`; `0` omits them and returns `ENOSYS`.        |
+| `PRINTF_BUF_SIZE`        | `256`          | `64`                   | `256` (`HOST`) / `64`     | Stack chunk flush buffer size in bytes for `os_printf()`. **Invariant:** `PRINTF_BUF_SIZE >= 16`.                         |
+| `ENABLE_TASK_JOIN`       | `1`            | `1`                    | `1`                       | `1` enables `sched_task_join()` / `pthread_join()` and `exit_value`/`joiner`; `0` omits them and returns `ENOSYS`.        |
 | `ENABLE_TASK_ERRNO`      | `1`            | `1`                    | `1`                       | `1` stores per-task `task_errno` in `task_t`; `0` omits it and routes `errno_location()` to shared `boot_errno`.          |
 | `ENABLE_CONDVAR`         | `1`            | `1`                    | `1`                       | `1` compiles `pthread_cond_*`, `event_wait_group_t`, and `MSG_COND_CHANNEL_*`; `0` omits them completely.                 |
 | `ENABLE_STACK_GUARD`     | `0`            | `0`                    | `0`                       | `1` adds `stack_base` to `task_t`, writes/checks `0xA5A55A5Au` stack canary, and calls `sched_on_stack_overflow()`.    |
 | `MAX_SPAWN_SLOTS`        | `4`            | `4`                    | `4`                       | Concurrent `app_spawn()` argument handoff slots (`spawn_slots[]`); `0` strips `spawn_slots[]` & `spawn_entry_runner()`. **Invariant:** `MAX_SPAWN_SLOTS >= 0`. |
+| `ENABLE_FD_ACCESS_CHECK` | `0`            | `0`                    | `0`                       | `1` stores open mode `flags` in `fd_table[]` and enforces `O_RDONLY`/`O_WRONLY` (`EBADF`); `0` stores `const device_t *` only (`fd_devs[]`). |
+| `CRC32_FAST`             | `0`            | `0`                    | `0`                       | `1` enables a 64-byte nibble lookup table for software `accel_crc32()` when `HAS_CRC == 0`; `0` uses the compact bit loop. |
 | `HAS_FPU`                | `0`            | `1`                    | `0`                       | Enables FPU context save/restore on targets with hardware FPU.                                                            |
 | `HAS_MPU`                | `0`            | `0`                    | `0`                       | `1` aligns stacks to `32` B and enables ARMv7E-M `MemManage_Handler` + region-7 32-byte No-Access stack guard. **Invariant:** `!(HAS_MPU && TARGET_HOST)`. |
 | `HAS_DMA`                | `0`            | `0`                    | `0`                       | `1` routes `accel_copy()` to `arch_accel_copy()`; `0` uses `__builtin_memcpy`.                                            |

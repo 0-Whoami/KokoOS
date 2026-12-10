@@ -7,11 +7,48 @@
 #include "string.h"
 #include <stdint.h>
 
+/** @brief Alias-safe machine-word type for aligned bulk memory operations. */
+typedef uintptr_t __attribute__((__may_alias__)) word_t;
+
+#if defined(__x86_64__) || defined(__aarch64__) || defined(__ARM_FEATURE_UNALIGNED)
+/** @brief Alias-safe unaligned machine-word type for targets with hardware unaligned loads/stores. */
+typedef uintptr_t __attribute__((__may_alias__, __aligned__(1))) uword_t;
+#endif
+
 void *os_memcpy(void *dst, const void *src, size_t n)
 {
     uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
-    for (size_t i = 0; i < n; i++) {
+
+#if defined(__x86_64__) || defined(__aarch64__) || defined(__ARM_FEATURE_UNALIGNED)
+    if (n >= sizeof(uintptr_t)) {
+        uword_t *dw = (uword_t *)(void *)d;
+        const uword_t *sw = (const uword_t *)(const void *)s;
+        while (n >= sizeof(uintptr_t)) {
+            *dw++ = *sw++;
+            n -= sizeof(uintptr_t);
+        }
+        d = (uint8_t *)dw;
+        s = (const uint8_t *)sw;
+    }
+#else
+    if (n >= sizeof(uintptr_t) &&
+        (((uintptr_t)d ^ (uintptr_t)s) & (sizeof(uintptr_t) - 1u)) == 0u) {
+        while (((uintptr_t)d & (sizeof(uintptr_t) - 1u)) != 0u) {
+            *d++ = *s++;
+            n--;
+        }
+        word_t *dw = (word_t *)(void *)d;
+        const word_t *sw = (const word_t *)(const void *)s;
+        while (n >= sizeof(uintptr_t)) {
+            *dw++ = *sw++;
+            n -= sizeof(uintptr_t);
+        }
+        d = (uint8_t *)dw;
+        s = (const uint8_t *)sw;
+    }
+#endif
+    for (size_t i = 0u; i < n; i++) {
         d[i] = s[i];
     }
     return dst;
@@ -21,8 +58,22 @@ void *os_memset(void *dst, int c, size_t n)
 {
     uint8_t *d = (uint8_t *)dst;
     const uint8_t val = (uint8_t)c;
-    for (size_t i = 0; i < n; i++) {
-        d[i] = val;
+
+    if (n >= sizeof(uintptr_t)) {
+        while (((uintptr_t)d & (sizeof(uintptr_t) - 1u)) != 0u) {
+            *d++ = val;
+            n--;
+        }
+        const uintptr_t pattern = ((uintptr_t)-1 / 0xFFu) * (uintptr_t)val;
+        word_t *dw = (word_t *)(void *)d;
+        while (n >= sizeof(uintptr_t)) {
+            *dw++ = pattern;
+            n -= sizeof(uintptr_t);
+        }
+        d = (uint8_t *)dw;
+    }
+    while (n-- > 0u) {
+        *d++ = val;
     }
     return dst;
 }
@@ -31,15 +82,28 @@ void *os_memmove(void *dst, const void *src, size_t n)
 {
     uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
-    /* Copy backward when destination overlaps above source to preserve unread bytes. */
+    /* Copy forward via os_memcpy when d < s, or backward when d > s to handle overlap. */
     if (d < s) {
-        while (n-- > 0) {
-            *d++ = *s++;
-        }
+        return os_memcpy(dst, src, n);
     } else if (d > s) {
         d += n;
         s += n;
-        while (n-- > 0) {
+        if (n >= sizeof(uintptr_t) * 2u &&
+            (((uintptr_t)d ^ (uintptr_t)s) & (sizeof(uintptr_t) - 1u)) == 0u) {
+            while (((uintptr_t)d & (sizeof(uintptr_t) - 1u)) != 0u) {
+                *--d = *--s;
+                n--;
+            }
+            word_t *dw = (word_t *)(void *)d;
+            const word_t *sw = (const word_t *)(const void *)s;
+            while (n >= sizeof(uintptr_t)) {
+                *--dw = *--sw;
+                n -= sizeof(uintptr_t);
+            }
+            d = (uint8_t *)dw;
+            s = (const uint8_t *)sw;
+        }
+        while (n-- > 0u) {
             *--d = *--s;
         }
     }
@@ -50,7 +114,28 @@ int os_memcmp(const void *a, const void *b, size_t n)
 {
     const uint8_t *pa = (const uint8_t *)a;
     const uint8_t *pb = (const uint8_t *)b;
-    while (n-- > 0) {
+
+    if (n >= sizeof(uintptr_t) &&
+        (((uintptr_t)pa ^ (uintptr_t)pb) & (sizeof(uintptr_t) - 1u)) == 0u) {
+        while (((uintptr_t)pa & (sizeof(uintptr_t) - 1u)) != 0u) {
+            if (*pa != *pb) {
+                return (int)*pa - (int)*pb;
+            }
+            pa++;
+            pb++;
+            n--;
+        }
+        const word_t *wa = (const word_t *)(const void *)pa;
+        const word_t *wb = (const word_t *)(const void *)pb;
+        while (n >= sizeof(uintptr_t) && *wa == *wb) {
+            wa++;
+            wb++;
+            n -= sizeof(uintptr_t);
+        }
+        pa = (const uint8_t *)wa;
+        pb = (const uint8_t *)wb;
+    }
+    while (n-- > 0u) {
         if (*pa != *pb) {
             return (int)*pa - (int)*pb;
         }

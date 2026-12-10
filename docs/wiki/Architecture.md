@@ -28,7 +28,7 @@ The dependency arrow points strictly downward:
   - On `TARGET_HOST`, host HAL files (`kernel/arch/host/arch.c` and `drivers/tty_host.c`) are compiled with `HAL_CFLAGS` and `-Ibuild/<target>/config_include` so they can use Linux host headers (`<ucontext.h>`, `<sys/syscall.h>`) without colliding with KokoOS's own `usr/include/` headers.
 - **OS Layer** glues the kernel to hardware and applications:
   - `init/main.c`: Drives `os_boot()`, runs `.init_1..3` and `.app_init` initcalls, dispatches `.app_exit`/`.app_event`/`.app_sleep`/`.app_wake` hooks, and starts static/dynamic app threads.
-  - `fs/file.c`: Implements the static file descriptor table (`fd_table[MAX_FILES]`, or zero-RAM stdio-only mode when `MAX_FILES == 0`) and `/dev/*` dispatch.
+  - `fs/file.c`: Implements the static file descriptor table (`fd_devs[MAX_FILES]` by default, `fd_table[MAX_FILES]` when `ENABLE_FD_ACCESS_CHECK=1`, or zero-RAM stdio-only mode when `MAX_FILES == 0`) and `/dev/*` dispatch.
   - `drivers/`: Implements device drivers (`tty.c` + `tty_host.c` for `/dev/tty0`).
   - `lib/libc/`: Freestanding, zero-heap implementations of `string.h`, `stdio.h`, and `stdlib.h`.
   - `usr/include/`: The public Unix/C++23 API exposed to apps (`sys/app.h`, `sys/app.hpp`, `sys/spsc.h`, `sys/event.h`, `sys/ipc.h`, `sys/device.h`, `sys/ioctl.h`, etc.).
@@ -47,7 +47,7 @@ Every core table in KokoOS is statically sized at compile time from `config.h` c
 | Dynamic Task & Stack Pool      | `kernel/src/sched.c`  | `MAX_DYNAMIC_TASKS * (sizeof(task_t) + DEFAULT_STACK_SIZE)` | Used by `sched_task_create()` / `pthread_create()`; **0 bytes** when `MAX_DYNAMIC_TASKS == 0`       |
 | Static App TCBs & Stacks       | `.bss.app_tcbs` / `.bss.app_stacks` | Exact per-entry `task_t` + `stack_bytes` | Emitted per `APP_DEFINE` / `ENTRY_DEFINE` (`0` B for `SERVICE_DEFINE*`); launched with `sched_task_create_static()` |
 | Spawn Argument Slots           | `init/main.c`         | `spawn_slots[MAX_SPAWN_SLOTS]` (`4`)       | Temporary `argc`/`argv` handoff when `app_spawn()` is called with `argc > 0 && argv`; **0 bytes** (omits `spawn_entry_runner()`) when `MAX_SPAWN_SLOTS == 0` |
-| File Descriptor Table          | `fs/file.c`           | `fd_table[MAX_FILES]`                      | Slots `0..2` bound to `tty0`; `3..MAX_FILES-1` for `open()`; **0 bytes** when `MAX_FILES == 0`      |
+| File Descriptor Table          | `fs/file.c`           | `fd_devs[MAX_FILES]` (`fd_table[MAX_FILES]` if `ENABLE_FD_ACCESS_CHECK=1`) | Slots `0..2` bound to `tty0`; `3..MAX_FILES-1` for `open()`; **0 bytes** when `MAX_FILES == 0` |
 
 Because all sizes are known at link time, `make size` (`arm-none-eabi-size` or `size`) reports your exact RAM footprint before flashing.
 

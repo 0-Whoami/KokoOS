@@ -698,6 +698,20 @@ int pthread_attr_setpriority(st_pthread_attr_t *attr, uint8_t priority)
 }
 
 /**
+ * @brief Find the first unused worker slot in st_threads[].
+ * @return Free slot index in [1, ST_MAX_THREADS - 1], or ST_NONE if full.
+ */
+static uint8_t st_alloc_slot(void)
+{
+    for (uint8_t i = 1; i < ST_MAX_THREADS; i++) {
+        if (st_threads[i].state == ST_UNUSED) {
+            return i;
+        }
+    }
+    return ST_NONE;
+}
+
+/**
  * @brief Create a new cooperative ucontext thread in st_threads[].
  * @param thread Output pointer receiving the allocated st_pthread_t slot ID.
  * @param attr Optional thread attributes, or NULL for defaults.
@@ -717,13 +731,7 @@ int pthread_create(st_pthread_t *restrict thread, const st_pthread_attr_t *restr
     }
     st_init_once();
 
-    uint8_t slot = ST_NONE;
-    for (uint8_t i = 1; i < ST_MAX_THREADS; i++) {
-        if (st_threads[i].state == ST_UNUSED) {
-            slot = i;
-            break;
-        }
-    }
+    volatile uint8_t slot = st_alloc_slot();
     if (slot == ST_NONE) {
         return ST_EAGAIN;
     }
@@ -744,24 +752,31 @@ int pthread_create(st_pthread_t *restrict thread, const st_pthread_attr_t *restr
 
     st_thread_t *t = &st_threads[slot];
     memset(t, 0, sizeof(*t));
-    getcontext(&t->ctx);
-    t->ctx.uc_stack.ss_sp   = stack;
-    t->ctx.uc_stack.ss_size = real_size;
-    t->ctx.uc_link          = NULL;
-    t->entry                = start_routine;
-    t->arg                  = arg;
-    t->alloc_stack          = alloc_buf;
-    t->priority             = attr ? attr->priority : ST_DEFAULT_PRIORITY;
-    t->detached             = attr ? attr->detached : PTHREAD_CREATE_JOINABLE;
-    t->joiner               = ST_NONE;
-    t->wait_next            = ST_NONE;
-    t->state                = ST_READY;
+    t->entry       = start_routine;
+    t->arg         = arg;
+    t->alloc_stack = alloc_buf;
+    t->priority    = attr ? attr->priority : ST_DEFAULT_PRIORITY;
+    t->detached    = attr ? attr->detached : PTHREAD_CREATE_JOINABLE;
+    t->joiner      = ST_NONE;
+    t->wait_next   = ST_NONE;
+    t->state       = ST_READY;
 
-    uint64_t ptr = (uint64_t)(uintptr_t)t;
-    makecontext(&t->ctx, (void (*)(void))st_trampoline, 2,
+    /* Set output before getcontext() (GCC treats getcontext like setjmp/returns_twice). */
+    *thread = slot;
+
+    void *volatile       ctx_sp   = stack;
+    volatile size_t      ctx_size = real_size;
+    st_thread_t *volatile ctx_t   = t;
+
+    getcontext(&ctx_t->ctx);
+    ctx_t->ctx.uc_stack.ss_sp   = ctx_sp;
+    ctx_t->ctx.uc_stack.ss_size = ctx_size;
+    ctx_t->ctx.uc_link          = NULL;
+
+    uint64_t ptr = (uint64_t)(uintptr_t)ctx_t;
+    makecontext(&ctx_t->ctx, (void (*)(void))st_trampoline, 2,
                 (uint32_t)(ptr >> 32), (uint32_t)(ptr & 0xFFFFFFFFu));
 
-    *thread = slot;
     return 0;
 }
 

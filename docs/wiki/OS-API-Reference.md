@@ -6,18 +6,18 @@ KokoOS exposes a minimal, deterministic Unix/POSIX surface across `usr/include/`
 
 ## 1. POSIX / Unix File I/O, `ioctl` & Time (`fs/file.c`, `usr/include/sys/ioctl.h`)
 
-- **Standard mode (`MAX_FILES > 0`)**: File descriptors `0` (`STDIN_FILENO`), `1` (`STDOUT_FILENO`), and `2` (`STDERR_FILENO`) are pre-bound at boot by `fs_init()` (`INIT_FS`) to `/dev/tty0`. Calls to `open()` allocate slots `3 .. MAX_FILES - 1` and require a `"/dev/"` path prefix.
-- **Zero-RAM mode (`MAX_FILES == 0`)**: `fd_table[]` and `fs_init()` are omitted (`0` bytes `.bss`). `fd` `0..2` resolve directly to `device_find("tty0")`, `sys_open()` fails with `errno = ENOMEM`, and any other `fd` fails with `errno = EINVAL`.
+- **Standard mode (`MAX_FILES > 0`)**: File descriptors `0` (`STDIN_FILENO`), `1` (`STDOUT_FILENO`), and `2` (`STDERR_FILENO`) are pre-bound at boot by `fs_init()` (`INIT_FS`) to `/dev/tty0`. Calls to `open()` allocate slots `3 .. MAX_FILES - 1` and require a `"/dev/"` path prefix. When `ENABLE_FD_ACCESS_CHECK=0` (default), `fd_devs[MAX_FILES]` stores device pointers only; when `ENABLE_FD_ACCESS_CHECK=1`, `fd_table[MAX_FILES]` stores open flags and `sys_read()`/`sys_write()` reject mismatched `O_RDONLY`/`O_WRONLY` descriptors with `EBADF`.
+- **Zero-RAM mode (`MAX_FILES == 0`)**: Descriptor tables and `fs_init()` are omitted (`0` bytes `.bss`). `fd` `0..2` resolve directly to a cached `tty0` device pointer (looked up once via `device_find("tty0")`), `sys_open()` fails with `errno = ENOMEM`, and any other `fd` fails with `errno = EINVAL`.
 
 | Header        | Function                | Signature                                             | Return Value & `errno`                                                                    |
 | ------------- | ----------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `fcntl.h`     | `open` (`sys_open`)     | `int open(const char *path, int flags)`               | Returns `fd >= 3` on success; `-1` on error (`ENOENT`, `ENOMEM`, or driver `-rc`).        |
-| `unistd.h`    | `read` (`sys_read`)     | `long read(int fd, void *buf, size_t count)`          | Returns bytes read `>= 0`; `-1` on error (`EINVAL`, `ENOSYS`, or driver `-n`).            |
-| `unistd.h`    | `write` (`sys_write`)   | `long write(int fd, const void *buf, size_t count)`   | Returns bytes written `>= 0`; `-1` on error (`EINVAL`, `ENOSYS`, or driver `-n`).         |
+| `unistd.h`    | `read` (`sys_read`)     | `long read(int fd, void *buf, size_t count)`          | Returns bytes read `>= 0`; `-1` on error (`EINVAL`, `EBADF`, `ENOSYS`, or driver `-n`).   |
+| `unistd.h`    | `write` (`sys_write`)   | `long write(int fd, const void *buf, size_t count)`   | Returns bytes written `>= 0`; `-1` on error (`EINVAL`, `EBADF`, `ENOSYS`, or driver `-n`). |
 | `unistd.h`    | `close` (`sys_close`)   | `int close(int fd)`                                   | Returns `0` on success; `-1` (`EINVAL`) if `fd` is invalid/unused.                        |
 | `sys/ioctl.h` | `ioctl` (`sys_ioctl`)   | `int ioctl(int fd, unsigned long request, void *arg)` | Returns driver `rc >= 0` on success; `-1` on error (`EINVAL`, `ENOSYS`, or driver `-rc`). |
-| `unistd.h`    | `sleep` (`sys_sleep`)   | `unsigned int sleep(unsigned int seconds)`            | Sleeps `seconds * TICK_HZ` ticks; returns `0`.                                            |
-| `unistd.h`    | `usleep` (`sys_usleep`) | `int usleep(uint32_t usec)`                           | Sleeps `(usec * TICK_HZ) / 1000000` ticks (minimum `1` tick if `usec > 0`); returns `0`.  |
+| `unistd.h`    | `sleep` (`sys_sleep`)   | `unsigned int sleep(unsigned int seconds)`            | Sleeps `seconds * TICK_HZ` ticks (clamped to `UINT32_MAX`); returns `0`.                  |
+| `unistd.h`    | `usleep` (`sys_usleep`) | `int usleep(uint32_t usec)`                           | Splits seconds and remainder microseconds to convert `usec` to ticks without 64-bit division or overflow (minimum `1` tick if `usec > 0`); returns `0`. |
 
 **Flags (`fcntl.h`)**: `O_RDONLY` (`0x0000`), `O_WRONLY` (`0x0001`), `O_RDWR` (`0x0002`), `O_NONBLOCK` (`0x0800`).
 
@@ -41,8 +41,8 @@ Zero-heap implementations mapped via macros in `usr/include/`:
 
 | Header     | Functions                                                                        | Notes                                                                                                                                                                                 |
 | ---------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `stdio.h`  | `printf`, `snprintf`, `vsnprintf`, `puts`                                        | Mapped to `os_*`. Supports `%c`, `%s`, `%d`, `%i`, `%u`, `%x`, `%X`, `%p`, width, and `0`-padding. When `ENABLE_PRINTF_64=1`, enables 64-bit formatting and `l`/`ll` length modifiers; when `0`, restricts integers to 32-bit (`FMT_TMP_SIZE=11` vs `21`). `printf`/`puts` write to `STDOUT_FILENO`. |
-| `string.h` | `memcpy`, `memset`, `memmove`, `memcmp`, `strlen`, `strcmp`, `strncmp`, `strchr` | Mapped to `os_*`.                                                                                                                                                                     |
+| `stdio.h`  | `printf`, `snprintf`, `vsnprintf`, `puts`                                        | Mapped to `os_*`. Supports `%c`, `%s`, `%d`, `%i`, `%u`, `%x`, `%X`, `%p`, width, and `0`-padding. When `ENABLE_PRINTF_64=1`, enables 64-bit formatting and `l`/`ll` length modifiers; when `0`, restricts integers to 32-bit (`FMT_TMP_SIZE=11` vs `21`) and still consumes single `l` modifiers. `os_printf()` streams via `PRINTF_BUF_SIZE` stack chunks (no truncation); `os_puts()` writes directly to `STDOUT_FILENO`. |
+| `string.h` | `memcpy`, `memset`, `memmove`, `memcmp`, `strlen`, `strcmp`, `strncmp`, `strchr` | Mapped to `os_*`. `memcpy`/`memset`/`memmove`/`memcmp` use machine-word (`uintptr_t`) loops (`uword_t` on unaligned-capable targets). |
 | `stdlib.h` | `strtol`                                                                         | Mapped to `os_strtol(str, endptr, base)`.                                                                                                                                             |
 
 ---
@@ -67,7 +67,7 @@ Zero-heap implementations mapped via macros in `usr/include/`:
 
 ### Per-Task `errno` (`kernel/include/errno.h`)
 
-`errno` expands to `(*errno_location())`, pointing to `task_errno` inside the calling task's `task_t` when `ENABLE_TASK_ERRNO=1` (or a shared `boot_errno` before `sched_start()` / when `ENABLE_TASK_ERRNO=0`). Defined codes: `EPERM` (1), `ENOENT` (2), `EIO` (5), `EAGAIN` (11), `ENOMEM` (12), `EACCES` (13), `EBUSY` (16), `EINVAL` (22), `ENOSYS` (38), `ETIMEDOUT` (110).
+`errno` expands to `(*errno_location())`, pointing to `task_errno` inside the calling task's `task_t` when `ENABLE_TASK_ERRNO=1` (or a shared `boot_errno` before `sched_start()` / when `ENABLE_TASK_ERRNO=0`). Defined codes: `EPERM` (1), `ENOENT` (2), `EIO` (5), `EBADF` (9), `EAGAIN` (11), `ENOMEM` (12), `EACCES` (13), `EBUSY` (16), `EINVAL` (22), `ENOSYS` (38), `ETIMEDOUT` (110).
 
 ---
 

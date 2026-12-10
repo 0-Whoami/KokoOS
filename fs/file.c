@@ -22,7 +22,10 @@ extern const device_t __start_devices[];
 /** @brief Linker-defined end (one past last) of the `.devices` section table. */
 extern const device_t __stop_devices[];
 
-#if MAX_FILES > 0
+#if MAX_FILES == 0
+/** @brief Cached `"tty0"` device descriptor populated on first stdio lookup. */
+static const device_t *tty0_cached;
+#elif ENABLE_FD_ACCESS_CHECK
 /**
  * @brief Open file descriptor entry associating a device driver with mode flags.
  */
@@ -31,8 +34,14 @@ typedef struct {
     uint16_t        flags; /**< Open mode flags (`O_*`) recorded by sys_open(). */
 } file_desc_t;
 
+/** @brief Bitmask covering POSIX access mode bits (`O_RDONLY`, `O_WRONLY`, `O_RDWR`). */
+#define FD_ACCMODE (O_RDONLY | O_WRONLY | O_RDWR)
+
 /** @brief Global open file descriptor table (slots 0..2 reserved for stdio). */
 static file_desc_t fd_table[MAX_FILES];
+#else
+/** @brief Global open file descriptor device pointers (slots 0..2 reserved for stdio). */
+static const device_t *fd_devs[MAX_FILES];
 #endif
 
 const device_t *device_find(const char *name)
@@ -49,6 +58,41 @@ const device_t *device_find(const char *name)
     return NULL;
 }
 
+#if MAX_FILES > 0
+/**
+ * @brief Returns the backing device descriptor stored in descriptor slot @p fd.
+ *
+ * @param fd Valid descriptor index in `[0, MAX_FILES - 1]`.
+ * @return Pointer to the backing @ref device_t, or `NULL` if the slot is free.
+ */
+static inline const device_t *fd_slot_dev(int fd)
+{
+#if ENABLE_FD_ACCESS_CHECK
+    return fd_table[fd].dev;
+#else
+    return fd_devs[fd];
+#endif
+}
+
+/**
+ * @brief Writes a device descriptor and access flags into descriptor slot @p fd.
+ *
+ * @param fd    Valid descriptor index in `[0, MAX_FILES - 1]`.
+ * @param dev   Backing @ref device_t pointer, or `NULL` when releasing the slot.
+ * @param flags Open mode flags (`O_*`); ignored when `ENABLE_FD_ACCESS_CHECK == 0`.
+ */
+static inline void fd_slot_set(int fd, const device_t *dev, uint16_t flags)
+{
+#if ENABLE_FD_ACCESS_CHECK
+    fd_table[fd].dev   = dev;
+    fd_table[fd].flags = flags;
+#else
+    (void)flags;
+    fd_devs[fd] = dev;
+#endif
+}
+#endif
+
 /**
  * @brief Resolves an open file descriptor to its backing device descriptor.
  *
@@ -56,26 +100,37 @@ const device_t *device_find(const char *name)
  * @return Pointer to the backing @ref device_t on success.
  * @retval NULL @p fd is out of range, closed, or `"tty0"` is unavailable (sets `errno = EINVAL`).
  *
- * @note When `MAX_FILES == 0`, stdio descriptors `0..2` resolve directly to `"tty0"`
- *       without allocating an fd table.
+ * @note When `MAX_FILES == 0`, stdio descriptors `0..2` resolve to a cached `"tty0"`
+ *       descriptor without allocating an fd table.
  */
 static const device_t *fd_resolve(int fd)
 {
 #if MAX_FILES == 0
     if (fd >= 0 && fd <= 2) {
-        const device_t *dev = device_find("tty0");
-        if (dev && dev->ops) {
+        const device_t *dev = tty0_cached;
+        if (!dev) {
+            dev = device_find("tty0");
+            if (dev && dev->ops) {
+                tty0_cached = dev;
+            } else {
+                dev = NULL;
+            }
+        }
+        if (dev) {
             return dev;
         }
     }
     errno = EINVAL;
     return NULL;
 #else
-    if (fd < 0 || fd >= MAX_FILES || !fd_table[fd].dev) {
-        errno = EINVAL;
-        return NULL;
+    if (fd >= 0 && fd < MAX_FILES) {
+        const device_t *dev = fd_slot_dev(fd);
+        if (dev) {
+            return dev;
+        }
     }
-    return fd_table[fd].dev;
+    errno = EINVAL;
+    return NULL;
 #endif
 }
 
@@ -102,7 +157,7 @@ int sys_open(const char *path, int flags)
     /* Slots 0..2 are reserved for stdin/stdout/stderr initialized by fs_init(). */
     int slot = -1;
     for (int i = 3; i < MAX_FILES; i++) {
-        if (!fd_table[i].dev) {
+        if (!fd_slot_dev(i)) {
             slot = i;
             break;
         }
@@ -121,8 +176,7 @@ int sys_open(const char *path, int flags)
         }
     }
 
-    fd_table[slot].dev   = dev;
-    fd_table[slot].flags = (uint16_t)flags;
+    fd_slot_set(slot, dev, (uint16_t)flags);
     return slot;
 #endif
 }
@@ -133,6 +187,22 @@ long sys_read(int fd, void *buf, size_t count)
     if (!dev) {
         return -1;
     }
+#if ENABLE_FD_ACCESS_CHECK
+#if MAX_FILES == 0
+    if (fd != 0) {
+        errno = EBADF;
+        return -1;
+    }
+#else
+    {
+        uint16_t acc = fd_table[fd].flags & FD_ACCMODE;
+        if (acc != O_RDONLY && acc != O_RDWR) {
+            errno = EBADF;
+            return -1;
+        }
+    }
+#endif
+#endif
     if (!dev->ops->read) {
         errno = ENOSYS;
         return -1;
@@ -151,6 +221,22 @@ long sys_write(int fd, const void *buf, size_t count)
     if (!dev) {
         return -1;
     }
+#if ENABLE_FD_ACCESS_CHECK
+#if MAX_FILES == 0
+    if (fd == 0) {
+        errno = EBADF;
+        return -1;
+    }
+#else
+    {
+        uint16_t acc = fd_table[fd].flags & FD_ACCMODE;
+        if (acc != O_WRONLY && acc != O_RDWR) {
+            errno = EBADF;
+            return -1;
+        }
+    }
+#endif
+#endif
     if (!dev->ops->write) {
         errno = ENOSYS;
         return -1;
@@ -173,8 +259,7 @@ int sys_close(int fd)
         dev->ops->close(dev->ctx);
     }
 #if MAX_FILES > 0
-    fd_table[fd].dev   = NULL;
-    fd_table[fd].flags = 0;
+    fd_slot_set(fd, NULL, 0);
 #endif
     return 0;
 }
@@ -199,14 +284,38 @@ int sys_ioctl(int fd, unsigned long request, void *arg)
 
 unsigned int sys_sleep(unsigned int seconds)
 {
-    sched_sleep_ticks((uint32_t)seconds * (uint32_t)TICK_HZ);
+    uint32_t max_sec = UINT32_MAX / (uint32_t)TICK_HZ;
+    uint32_t ticks   = (seconds > max_sec) ? UINT32_MAX
+                                           : (uint32_t)seconds * (uint32_t)TICK_HZ;
+    sched_sleep_ticks(ticks);
     return 0;
 }
 
 int sys_usleep(uint32_t usec)
 {
+    /* Split into whole seconds and remainder microseconds to avoid 32-bit overflow
+     * and 64-bit division (__aeabi_uldivmod is absent on freestanding ARM). */
+    uint32_t sec = usec / 1000000u;
+    uint32_t rem = usec % 1000000u;
+    uint32_t ticks;
+
+    if (sec > UINT32_MAX / (uint32_t)TICK_HZ) {
+        ticks = UINT32_MAX;
+    } else {
+        uint32_t sec_ticks = sec * (uint32_t)TICK_HZ;
+#if TICK_HZ <= 4000u
+        uint32_t rem_ticks = (rem * (uint32_t)TICK_HZ) / 1000000u;
+#elif TICK_HZ <= 4000000u
+        uint32_t rem_ticks = ((rem / 1000u) * (uint32_t)TICK_HZ) / 1000u;
+#else
+        uint32_t ms        = rem / 1000u;
+        uint32_t hz_khz    = (uint32_t)TICK_HZ / 1000u;
+        uint32_t rem_ticks = (ms > UINT32_MAX / hz_khz) ? UINT32_MAX : (ms * hz_khz);
+#endif
+        ticks = (sec_ticks > UINT32_MAX - rem_ticks) ? UINT32_MAX : (sec_ticks + rem_ticks);
+    }
+
     /* Clamp sub-tick non-zero delays up to 1 tick so callers still sleep/yield. */
-    uint32_t ticks = (usec * (uint32_t)TICK_HZ) / 1000000u;
     if (ticks == 0 && usec > 0) {
         ticks = 1u;
     }
@@ -225,16 +334,14 @@ int sys_usleep(uint32_t usec)
 static int fs_init(void)
 {
     for (int i = 0; i < MAX_FILES; i++) {
-        fd_table[i].dev   = NULL;
-        fd_table[i].flags = 0;
+        fd_slot_set(i, NULL, 0);
     }
 
     const device_t *tty = device_find("tty0");
     if (tty && tty->ops) {
         int stdio_count = MAX_FILES < 3 ? MAX_FILES : 3;
         for (int fd = 0; fd < stdio_count; fd++) {
-            fd_table[fd].dev   = tty;
-            fd_table[fd].flags = (uint16_t)((fd == 0) ? O_RDONLY : O_WRONLY);
+            fd_slot_set(fd, tty, (uint16_t)((fd == 0) ? O_RDONLY : O_WRONLY));
         }
     }
     return 0;

@@ -5,6 +5,7 @@
 
 #include "config_defaults.h"
 #include "stdio.h"
+#include "string.h"
 #include "unistd.h"
 #include <stdint.h>
 
@@ -30,26 +31,31 @@ typedef int32_t  fmt_sint_t;
 #endif
 
 /**
- * @brief Bounded output cursor tracking destination writes and total length.
+ * @brief Output cursor tracking destination writes, streaming flushes, and total length.
  */
 typedef struct {
-    char  *buf; /**< Destination buffer (may be NULL to compute length only). */
-    size_t cap; /**< Total capacity of @ref buf in bytes, including NUL terminator. */
+    char  *buf; /**< Destination or streaming chunk buffer (may be NULL if @ref stream_fd < 0). */
+    size_t cap; /**< Capacity of @ref buf in bytes. */
+    size_t pos; /**< Current write offset within @ref buf when streaming (`stream_fd >= 0`). */
     size_t len; /**< Total number of characters formatted so far (unclamped). */
+    int    stream_fd; /**< Target file descriptor for streaming, or `-1` for bounded buffer mode. */
 } fmt_out_t;
 
 /**
- * @brief Appends a single character to the bounded output cursor.
- *
- * Writes @p c into @p out->buf only while space remains for the trailing NUL
- * terminator (`out->len + 1u < out->cap`), while always incrementing `out->len`.
+ * @brief Appends a single character to the output cursor, flushing full chunks when streaming.
  *
  * @param out Output cursor state.
  * @param c   Character to emit.
  */
 static void out_char(fmt_out_t *out, char c)
 {
-    if (out->buf && out->len + 1u < out->cap) {
+    if (out->stream_fd >= 0) {
+        out->buf[out->pos++] = c;
+        if (out->pos == out->cap) {
+            sys_write(out->stream_fd, out->buf, out->pos);
+            out->pos = 0u;
+        }
+    } else if (out->buf && out->len + 1u < out->cap) {
         out->buf[out->len] = c;
     }
     out->len++;
@@ -83,6 +89,8 @@ static void out_str(fmt_out_t *out, const char *s, int width, char pad)
 /**
  * @brief Formats an unsigned integer magnitude with optional sign and width padding.
  *
+ * Uses bit-shift/mask instead of division when @p base is `16u`.
+ *
  * @param out   Output cursor state.
  * @param val   Unsigned magnitude to format.
  * @param base  Numeric radix (typically 10 or 16).
@@ -101,11 +109,19 @@ static void out_uint(fmt_out_t *out, fmt_uint_t val, unsigned base, int upper,
     int idx = 0;
     const char hex_a = upper ? 'A' : 'a';
 
-    do {
-        unsigned d = (unsigned)(val % base);
-        tmp[idx++] = (char)(d < 10u ? '0' + d : hex_a + (d - 10u));
-        val /= base;
-    } while (val > 0);
+    if (base == 16u) {
+        do {
+            unsigned d = (unsigned)(val & 0xFu);
+            tmp[idx++] = (char)(d < 10u ? '0' + d : hex_a + (d - 10u));
+            val >>= 4;
+        } while (val > 0);
+    } else {
+        do {
+            unsigned d = (unsigned)(val % base);
+            tmp[idx++] = (char)(d < 10u ? '0' + d : hex_a + (d - 10u));
+            val /= base;
+        } while (val > 0);
+    }
 
     int total = idx + (neg ? 1 : 0);
     if (neg && pad == '0') {
@@ -146,13 +162,19 @@ static void out_ptr(fmt_out_t *out, uintptr_t val)
     }
 }
 
-int os_vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
+/**
+ * @brief Core printf formatter shared by bounded-buffer and streaming outputs.
+ *
+ * @param out  Initialized output cursor (`flush == NULL` for snprintf, non-NULL for streaming).
+ * @param fmt  NUL-terminated format string.
+ * @param args Variable argument list matching @p fmt.
+ * @return Total number of characters formatted (excluding any NUL terminator).
+ */
+static int fmt_core(fmt_out_t *out, const char *fmt, va_list args)
 {
-    fmt_out_t out = { .buf = buf, .cap = size, .len = 0 };
-
     while (*fmt != '\0') {
         if (*fmt != '%') {
-            out_char(&out, *fmt++);
+            out_char(out, *fmt++);
             continue;
         }
         fmt++;
@@ -175,14 +197,19 @@ int os_vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
             long_cnt++;
             fmt++;
         }
+#else
+        /* Consume a single 'l' modifier on 32-bit targets so %ld/%lu/%lx/%lX/%li work cleanly. */
+        if (*fmt == 'l' && fmt[1] != 'l') {
+            fmt++;
+        }
 #endif
 
         switch (*fmt) {
         case 'c':
-            out_char(&out, (char)va_arg(args, int));
+            out_char(out, (char)va_arg(args, int));
             break;
         case 's':
-            out_str(&out, va_arg(args, const char *), width, ' ');
+            out_str(out, va_arg(args, const char *), width, ' ');
             break;
         case 'd':
         case 'i': {
@@ -196,7 +223,7 @@ int os_vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
             int neg = v < 0;
             /* Unsigned negation avoids signed overflow on the minimum signed value. */
             fmt_uint_t uv = neg ? (0u - (fmt_uint_t)v) : (fmt_uint_t)v;
-            out_uint(&out, uv, 10u, 0, neg, width, pad);
+            out_uint(out, uv, 10u, 0, neg, width, pad);
             break;
         }
         case 'u':
@@ -209,19 +236,19 @@ int os_vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
 #else
             fmt_uint_t v = (fmt_uint_t)va_arg(args, unsigned int);
 #endif
-            out_uint(&out, v, (*fmt == 'u') ? 10u : 16u, *fmt == 'X', 0, width, pad);
+            out_uint(out, v, (*fmt == 'u') ? 10u : 16u, *fmt == 'X', 0, width, pad);
             break;
         }
         case 'p':
-            out_ptr(&out, (uintptr_t)va_arg(args, void *));
+            out_ptr(out, (uintptr_t)va_arg(args, void *));
             break;
         case '%':
-            out_char(&out, '%');
+            out_char(out, '%');
             break;
         default:
-            out_char(&out, '%');
+            out_char(out, '%');
             if (*fmt != '\0') {
-                out_char(&out, *fmt);
+                out_char(out, *fmt);
             }
             break;
         }
@@ -230,12 +257,29 @@ int os_vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
         }
     }
 
-    /* Always NUL-terminate non-empty destination buffers, even on truncation. */
-    if (buf && size > 0) {
-        size_t term = out.len < size ? out.len : size - 1u;
-        buf[term] = '\0';
+    if (out->stream_fd >= 0) {
+        if (out->pos > 0u) {
+            sys_write(out->stream_fd, out->buf, out->pos);
+            out->pos = 0u;
+        }
+    } else if (out->buf && out->cap > 0u) {
+        /* Always NUL-terminate non-empty destination buffers, even on truncation. */
+        size_t term = out->len < out->cap ? out->len : out->cap - 1u;
+        out->buf[term] = '\0';
     }
-    return (int)out.len;
+    return (int)out->len;
+}
+
+int os_vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
+{
+    fmt_out_t out = {
+        .buf       = buf,
+        .cap       = size,
+        .pos       = 0u,
+        .len       = 0u,
+        .stream_fd = -1,
+    };
+    return fmt_core(&out, fmt, args);
 }
 
 int os_snprintf(char *buf, size_t size, const char *fmt, ...)
@@ -249,19 +293,30 @@ int os_snprintf(char *buf, size_t size, const char *fmt, ...)
 
 int os_printf(const char *fmt, ...)
 {
-    /* Fixed 256-byte stack buffer; writes beyond 255 bytes are truncated on output. */
-    char line[256];
+    char line[PRINTF_BUF_SIZE];
+    fmt_out_t out = {
+        .buf       = line,
+        .cap       = sizeof(line),
+        .pos       = 0u,
+        .len       = 0u,
+        .stream_fd = STDOUT_FILENO,
+    };
     va_list args;
     va_start(args, fmt);
-    int len = os_vsnprintf(line, sizeof(line), fmt, args);
+    int len = fmt_core(&out, fmt, args);
     va_end(args);
-
-    size_t write_len = (size_t)len < sizeof(line) ? (size_t)len : sizeof(line) - 1u;
-    sys_write(STDOUT_FILENO, line, write_len);
     return len;
 }
 
 int os_puts(const char *s)
 {
-    return os_printf("%s\n", s);
+    if (!s) {
+        s = "(null)";
+    }
+    size_t len = os_strlen(s);
+    if (len > 0u) {
+        sys_write(STDOUT_FILENO, s, len);
+    }
+    sys_write(STDOUT_FILENO, "\n", 1u);
+    return (int)(len + 1u);
 }
