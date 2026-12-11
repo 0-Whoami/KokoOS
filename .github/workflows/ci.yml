@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-gcc:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Run kernel tests
+        run: make test
+
+      - name: Run kernel and OS benchmarks
+        run: make bench
+
+      - name: Build and run OS with template app
+        run: make run WITH_TEMPLATE=1
+
+      - name: Run standalone template SDK tests
+        run: make -C apps/template test
+
+      - name: Run static stack-usage analysis
+        run: make stack-usage WITH_TEMPLATE=1
+
+      - name: Verify template SDK header parity
+        run: make check-sdk
+
+  host-clang:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Clang and LLVM tools
+        run: sudo apt-get update && sudo apt-get install -y clang llvm
+
+      - name: Run kernel tests with Clang
+        run: make TOOLCHAIN=clang test
+
+  arm-gcc:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install ARM GCC toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
+
+      - name: Cross-compile ARM image, inspect size, and analyze stack usage
+        run: make ARCH=arm clean all size stack-usage

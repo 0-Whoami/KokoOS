@@ -104,7 +104,8 @@ BUILD_APPS   := $(foreach a,$(APP_NAMES),$(if $(wildcard apps/$(a)/Makefile apps
 SKIPPED_APPS := $(filter-out $(BUILD_APPS),$(APP_NAMES))
 APP_ARCHIVES := $(foreach a,$(BUILD_APPS),$(BUILD_DIR)/apps/$(a)/libapp_$(a).a)
 
-DEPS := $(KERNEL_OBJS:.o=.d) $(OS_OBJS:.o=.d) $(INIT_OBJ:.o=.d)
+DEPS := $(KERNEL_OBJS:.o=.d) $(OS_OBJS:.o=.d) $(INIT_OBJ:.o=.d) \
+        $(OBJ_DIR)/test_kernel.d $(OBJ_DIR)/bench_kernel.d $(OBJ_DIR)/bench_os.d
 
 define CC_ENTRY
 {"directory":"$(CURDIR)","command":"$(1) $(2) -c $(CURDIR)/$(3) -o $(CURDIR)/$(4)","file":"$(CURDIR)/$(3)"}
@@ -114,18 +115,18 @@ COMMA := ,
 TEMPLATE_C_SRCS   := $(call rwildcard,apps/template/src,*.c)
 TEMPLATE_CPP_SRCS := $(call rwildcard,apps/template/src,*.cpp)
 
-.PHONY: all test bench run sync-sdk size stack-usage docs web clean FORCE
+.PHONY: all test bench run qemu qemu-debug sync-sdk check-sdk new-app size stack-usage docs web clean FORCE
 
 all: $(OUT_BIN) compile_commands.json
 
 FORCE:
 
-compile_commands.json: boards/$(TARGET)/config.mk Makefile FORCE
+compile_commands.json: boards/$(TARGET)/config.mk Makefile
 	$(file >$@.tmp,[)
 	$(file >>$@.tmp,$(call CC_ENTRY,$(CC),$(CFLAGS) $(INC_FLAGS),$(INIT_SRC),$(INIT_OBJ)))
 	$(foreach s,$(HAL_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(HAL_CFLAGS) -I$(CURDIR)/$(CFG_INC_DIR),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
 	$(foreach s,$(filter kernel/%,$(STD_C_SRCS)),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(KRN_FLAGS),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
-	$(foreach s,$(filter-out $(INIT_SRC) kernel/%,$(STD_C_SRCS)),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(INC_FLAGS),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
+	$(foreach s,$(filter-out $(INIT_SRC) kernel/%,$(STD_C_SRCS)),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS)$(if $(filter lib/libc/string.c,$(s)), $(LIBC_STR_CFLAGS)) $(INC_FLAGS),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
 	$(foreach s,$(CPP_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CXX),$(CXXFLAGS) $(INC_FLAGS),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
 	$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(KRN_FLAGS),kernel/tests/test_kernel.c,$(OBJ_DIR)/kernel/tests/test_kernel.o))
 	$(foreach s,$(TEMPLATE_C_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(INC_FLAGS),$(s),$(BUILD_DIR)/apps/template/$(basename $(patsubst apps/template/%,%,$(s))).o)))
@@ -136,28 +137,19 @@ compile_commands.json: boards/$(TARGET)/config.mk Makefile FORCE
 $(CFG_INC_DIR)/config.h: boards/$(TARGET)/config.mk FORCE
 	$(if $(wildcard $(CFG_INC_DIR)/.),,$(shell $(call MKDIR_P,$(CFG_INC_DIR))))$(file >$@.tmp,$(CONFIG_CONTENT))
 	@$(call CMP_UPDATE,$@.tmp,$@)
-	$(if $(wildcard boards/$(TARGET)/prepare.py),@python3 boards/$(TARGET)/prepare.py $(BUILD_DIR),)
 
 # Compile rules (host HAL files see only config.h; kernel sees kernel/include; OS sees kernel + usr/include)
-$(HAL_OBJS): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
-	@$(call MKDIR_P,$(dir $@))
-	@echo "  CC  $<"
-	@$(CC) $(HAL_CFLAGS) -MMD -MP -I$(CFG_INC_DIR) -c $< -o $@
+ifneq ($(strip $(HAL_OBJS)),)
+$(HAL_OBJS): EXTRA_CFLAGS := $(HAL_CFLAGS) -I$(CFG_INC_DIR)
+endif
+$(filter $(OBJ_DIR)/kernel/%,$(STD_C_OBJS)): EXTRA_CFLAGS := $(CFLAGS) $(KRN_FLAGS)
+$(filter-out $(OBJ_DIR)/kernel/% $(OBJ_DIR)/lib/libc/string.o,$(STD_C_OBJS)): EXTRA_CFLAGS := $(CFLAGS) $(INC_FLAGS)
+$(OBJ_DIR)/lib/libc/string.o: EXTRA_CFLAGS := $(CFLAGS) $(LIBC_STR_CFLAGS) $(INC_FLAGS)
 
-$(filter $(OBJ_DIR)/kernel/%,$(STD_C_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
+$(HAL_OBJS) $(STD_C_OBJS): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
 	@$(call MKDIR_P,$(dir $@))
 	@echo "  CC  $<"
-	@$(CC) $(CFLAGS) -MMD -MP $(KRN_FLAGS) -c $< -o $@
-
-$(OBJ_DIR)/lib/libc/string.o: lib/libc/string.c $(CFG_INC_DIR)/config.h
-	@$(call MKDIR_P,$(dir $@))
-	@echo "  CC  $<"
-	@$(CC) $(CFLAGS) $(LIBC_STR_CFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
-
-$(filter-out $(OBJ_DIR)/kernel/% $(OBJ_DIR)/lib/libc/string.o,$(STD_C_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
-	@$(call MKDIR_P,$(dir $@))
-	@echo "  CC  $<"
-	@$(CC) $(CFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
+	@$(CC) $(EXTRA_CFLAGS) -MMD -MP -c $< -o $@
 
 $(CPP_OBJS): $(OBJ_DIR)/%.o: %.cpp $(CFG_INC_DIR)/config.h
 	@$(call MKDIR_P,$(dir $@))
@@ -193,7 +185,9 @@ $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export APP_OUT         := $(CURDIR)/$(BUIL
 $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export APP_ARCHIVE     := $(CURDIR)/$(BUILD_DIR)/apps/$(1)/libapp_$(1).a
 $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export APP_NAME        := $(1)
 $(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export STANDALONE      := 0
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: $(CFG_INC_DIR)/config.h FORCE
+$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: $(CFG_INC_DIR)/config.h \
+	$(call rwildcard,apps/$(1),*.c *.cpp *.S *.h *.hpp */Makefile */build.sh */build.py) \
+	$(call rwildcard,kernel/include,*.h) $(call rwildcard,usr/include,*.h *.hpp)
 	@$(call MKDIR_P,$$(dir $$@))
 	@echo "  APP  $(1)"
 	@$(if $(wildcard apps/$(1)/Makefile),$(MAKE) -s -C apps/$(1),$(if $(wildcard apps/$(1)/build.sh),bash apps/$(1)/build.sh,python3 apps/$(1)/build.py))
@@ -211,18 +205,23 @@ ifneq ($(CPU_ARCH),host)
 	@$(OBJCOPY) -O binary $@ $(BUILD_DIR)/os.bin
 endif
 
+ifeq ($(CPU_ARCH),host)
 test: $(KERNEL_LIB) $(CFG_INC_DIR)/config.h compile_commands.json
 	@echo "  TEST $(TEST_BIN)"
-	@$(CC) $(CFLAGS) $(KRN_FLAGS) kernel/tests/test_kernel.c \
+	@$(CC) $(CFLAGS) $(KRN_FLAGS) -MMD -MP -MF $(OBJ_DIR)/test_kernel.d kernel/tests/test_kernel.c \
 		$(KERNEL_LIB) $(LDFLAGS) -o $(TEST_BIN)
 	@$(call RUN_CMD,$(TEST_BIN))
+else
+test:
+	$(error "make test is only supported on host target")
+endif
 
 bench: $(KERNEL_LIB) $(OS_LIB) $(CFG_INC_DIR)/config.h
 	@echo "  BENCH $(BENCH_BIN)"
-	@$(CC) $(CFLAGS) $(KRN_FLAGS) kernel/tests/bench_kernel.c \
+	@$(CC) $(CFLAGS) $(KRN_FLAGS) -MMD -MP -MF $(OBJ_DIR)/bench_kernel.d kernel/tests/bench_kernel.c \
 		$(KERNEL_LIB) $(LDFLAGS) -o $(BENCH_BIN)
 	@echo "  BENCH $(BENCH_OS_BIN)"
-	@$(CC) $(CFLAGS) $(INC_FLAGS) -c tools/bench_os.c -o $(OBJ_DIR)/bench_os.o
+	@$(CC) $(CFLAGS) $(INC_FLAGS) -MMD -MP -c tools/bench_os.c -o $(OBJ_DIR)/bench_os.o
 	@$(CC) $(LDFLAGS) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(OBJ_DIR)/bench_os.o \
 		-Wl,--whole-archive $(OS_LIB) -Wl,--no-whole-archive \
 		$(KERNEL_LIB) -o $(BENCH_OS_BIN)
@@ -238,7 +237,23 @@ ifneq ($(CPU_ARCH),host)
 endif
 	@$(call RUN_CMD,$(OUT_BIN))
 
+QEMU_FLAGS := -M mps2-an385 -cpu cortex-m4 -nographic -semihosting-config enable=on,target=native -kernel $(BUILD_DIR)/os.elf
+
+ifeq ($(CPU_ARCH),host)
+qemu qemu-debug:
+	$(error "make $@ is only supported on ARM target (use ARCH=arm)")
+else
+qemu: all
+	qemu-system-arm $(QEMU_FLAGS)
+
+qemu-debug: all
+	qemu-system-arm $(QEMU_FLAGS) -S -gdb tcp::1234
+endif
+
 sync-sdk: $(CFG_INC_DIR)/config.h
+ifneq ($(CPU_ARCH),host)
+	$(error "make sync-sdk is only supported on host target")
+endif
 	@$(call RM_RF,apps/template/sdk/include)
 	@$(call MKDIR_P,apps/template/sdk/include)
 	@$(call CP_DIR,kernel/include,apps/template/sdk/include)
@@ -246,30 +261,78 @@ sync-sdk: $(CFG_INC_DIR)/config.h
 	@$(call CP_FILE,$(CFG_INC_DIR)/config.h,apps/template/sdk/include/config.h)
 	@echo "  SDK synced -> apps/template/sdk/include"
 
+SDK_SRC_KRN   := $(call rwildcard,kernel/include,*.h)
+SDK_SRC_USR   := $(call rwildcard,usr/include,*.h *.hpp)
+SDK_EXP_FILES := $(patsubst kernel/include/%,apps/template/sdk/include/%,$(SDK_SRC_KRN)) \
+                 $(patsubst usr/include/%,apps/template/sdk/include/%,$(SDK_SRC_USR))
+SDK_EXT_FILES := $(filter-out $(SDK_EXP_FILES) apps/template/sdk/include/config.h,$(call rwildcard,apps/template/sdk/include,*.h *.hpp))
+
+check-sdk:
+	$(if $(strip $(SDK_EXT_FILES)),@echo "Stale SDK headers: $(SDK_EXT_FILES) (run 'make sync-sdk')" && exit 1,)
+	@$(foreach f,$(SDK_SRC_KRN),cmp -s $(f) $(patsubst kernel/include/%,apps/template/sdk/include/%,$(f)) || { echo "SDK header mismatch: $(f) (run 'make sync-sdk')"; exit 1; };)
+	@$(foreach f,$(SDK_SRC_USR),cmp -s $(f) $(patsubst usr/include/%,apps/template/sdk/include/%,$(f)) || { echo "SDK header mismatch: $(f) (run 'make sync-sdk')"; exit 1; };)
+	@echo "  SDK OK (apps/template/sdk/include matches kernel/include + usr/include)"
+
+new-app:
+ifneq ($(origin NAME),command line)
+	$(error "Usage: make new-app NAME=<app>")
+endif
+ifeq ($(strip $(NAME)),)
+	$(error "Usage: make new-app NAME=<app>")
+endif
+ifneq ($(wildcard apps/$(NAME)/.),)
+	$(error "apps/$(NAME) already exists")
+endif
+	@$(call MKDIR_P,apps/$(NAME)/src)
+	@$(call CP_FILE,apps/template/Makefile,apps/$(NAME)/Makefile)
+	@printf '%s\n' \
+		'#include <stdio.h>' \
+		'#include <sys/app.h>' \
+		'' \
+		'static int $(subst -,_,$(NAME))_main(int argc, char **argv)' \
+		'{' \
+		'    (void)argc;' \
+		'    (void)argv;' \
+		'    printf("[$(NAME)] hello\n");' \
+		'    return 0;' \
+		'}' \
+		'' \
+		'APP_DEFINE("$(NAME)", $(subst -,_,$(NAME))_main, APP_ROLE_ONESHOT, ((MAX_PRIORITIES > 2u) ? (MAX_PRIORITIES / 2u) : 0u), DEFAULT_STACK_SIZE);' \
+		> apps/$(NAME)/src/main.c
+	@echo "  NEW  apps/$(NAME) (build with: make run APPS=$(NAME))"
+
 size: $(KERNEL_LIB) $(OS_LIB) $(INIT_OBJ)
 	@$(SIZE) $(KERNEL_LIB) $(OS_LIB) $(INIT_OBJ)
 	$(if $(wildcard $(OUT_BIN)),@$(SIZE) $(OUT_BIN),)
 
-SU_DIR   := $(BUILD_DIR)/stack_usage
-SU_FLAGS := -fstack-usage -fcallgraph-info=su
-SU_HAL_OBJS := $(patsubst %,$(SU_DIR)/%.o,$(basename $(HAL_SRCS)))
-SU_KRN_OBJS := $(patsubst %,$(SU_DIR)/%.o,$(basename $(filter kernel/%,$(STD_C_SRCS))))
-SU_OS_OBJS  := $(patsubst %,$(SU_DIR)/%.o,$(basename $(filter-out kernel/%,$(STD_C_SRCS))))
-SU_APP_OBJS := $(if $(filter 1,$(WITH_TEMPLATE)),$(patsubst %,$(SU_DIR)/%.o,$(basename $(TEMPLATE_C_SRCS))),)
+APP_C_SRCS    := $(foreach a,$(BUILD_APPS),$(call rwildcard,apps/$(a)/src,*.c))
+APP_CPP_SRCS  := $(foreach a,$(BUILD_APPS),$(call rwildcard,apps/$(a)/src,*.cpp))
+SU_DIR        := $(BUILD_DIR)/stack_usage
+SU_FLAGS      := -fstack-usage -fcallgraph-info=su
+SU_HAL_OBJS   := $(patsubst %,$(SU_DIR)/%.o,$(basename $(HAL_SRCS)))
+SU_KRN_OBJS   := $(patsubst %,$(SU_DIR)/%.o,$(basename $(filter kernel/%,$(STD_C_SRCS))))
+SU_OS_OBJS    := $(patsubst %,$(SU_DIR)/%.o,$(basename $(filter-out kernel/%,$(STD_C_SRCS))))
+SU_APP_C_OBJS := $(patsubst %,$(SU_DIR)/%.o,$(basename $(APP_C_SRCS)))
+SU_CPP_OBJS   := $(patsubst %,$(SU_DIR)/%.o,$(basename $(CPP_SRCS) $(APP_CPP_SRCS)))
 
-$(SU_HAL_OBJS): $(SU_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
+ifneq ($(strip $(SU_HAL_OBJS)),)
+$(SU_HAL_OBJS): EXTRA_CFLAGS := $(HAL_CFLAGS) -I$(CFG_INC_DIR)
+endif
+$(SU_KRN_OBJS): EXTRA_CFLAGS := $(CFLAGS) $(KRN_FLAGS)
+ifneq ($(strip $(filter-out $(SU_DIR)/lib/libc/string.o,$(SU_OS_OBJS) $(SU_APP_C_OBJS))),)
+$(filter-out $(SU_DIR)/lib/libc/string.o,$(SU_OS_OBJS) $(SU_APP_C_OBJS)): EXTRA_CFLAGS := $(CFLAGS) $(INC_FLAGS)
+endif
+$(SU_DIR)/lib/libc/string.o: EXTRA_CFLAGS := $(CFLAGS) $(LIBC_STR_CFLAGS) $(INC_FLAGS)
+
+$(SU_HAL_OBJS) $(SU_KRN_OBJS) $(SU_OS_OBJS) $(SU_APP_C_OBJS): $(SU_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
 	@$(call MKDIR_P,$(dir $@))
-	@$(CC) $(HAL_CFLAGS) $(SU_FLAGS) -I$(CFG_INC_DIR) -c $< -o $@
+	@$(CC) $(EXTRA_CFLAGS) $(SU_FLAGS) -c $< -o $@
 
-$(SU_KRN_OBJS): $(SU_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
+$(SU_CPP_OBJS): $(SU_DIR)/%.o: %.cpp $(CFG_INC_DIR)/config.h
 	@$(call MKDIR_P,$(dir $@))
-	@$(CC) $(CFLAGS) $(SU_FLAGS) $(KRN_FLAGS) -c $< -o $@
+	@$(CXX) $(CXXFLAGS) $(SU_FLAGS) $(INC_FLAGS) -c $< -o $@
 
-$(SU_OS_OBJS) $(SU_APP_OBJS): $(SU_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
-	@$(call MKDIR_P,$(dir $@))
-	@$(CC) $(CFLAGS) $(SU_FLAGS) $(INC_FLAGS) -c $< -o $@
-
-stack-usage: $(SU_HAL_OBJS) $(SU_KRN_OBJS) $(SU_OS_OBJS) $(SU_APP_OBJS)
+stack-usage: $(SU_HAL_OBJS) $(SU_KRN_OBJS) $(SU_OS_OBJS) $(SU_APP_C_OBJS) $(SU_CPP_OBJS)
 	@python3 tools/stack_usage.py $(SU_DIR) --target $(TARGET)
 
 docs:
@@ -278,7 +341,7 @@ docs:
 	@echo "  DOCS -> build/docs/html/index.html"
 
 web:
-	python3 web/build.py
+	python3 web/build.py --repo-root . --out web/dist
 	@echo "  WEB -> web/dist/index.html"
 
 clean:

@@ -8,7 +8,7 @@ This chapter takes you from a fresh clone to running the kernel test suite, boot
 
 | Target | Required Tools | Optional Tools |
 |--------|---------------|----------------|
-| **Linux Host (`TARGET=host`)** | `make` (GNU Make), `gcc`, `binutils` (`ar`, `objcopy`, `ld`) | `g++` (for C++ apps), `python3` (only if a board/app uses `prepare.py` / `build.py`) |
+| **Linux Host (`TARGET=host`)** | `make` (GNU Make), `gcc`, `binutils` (`ar`, `objcopy`, `ld`) | `g++` (for C++ apps), `python3` (for `stack-usage`, `web`, or apps using `build.py`) |
 | **ARMv7E-M (`ARCH=arm`)** | `make`, `arm-none-eabi-gcc`, `arm-none-eabi-ar`, `arm-none-eabi-objcopy` | `arm-none-eabi-g++` (for C++ apps) |
 
 > [!NOTE]

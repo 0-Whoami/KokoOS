@@ -48,15 +48,18 @@ all: $(APP_ARCHIVE)
 
 $(OUT_DIR)/%.o: %.c
 	@$(call MKDIR_P,$(dir $@))
-	$(CC) $(TARGET_CFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
+	@echo "  CC  $<"
+	@$(CC) $(TARGET_CFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
 
 $(OUT_DIR)/%.o: %.cpp
 	@$(call MKDIR_P,$(dir $@))
-	$(CXX) $(TARGET_CXXFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
+	@echo "  CXX $<"
+	@$(CXX) $(TARGET_CXXFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
 
 $(OUT_DIR)/%.o: %.S
 	@$(call MKDIR_P,$(dir $@))
-	$(AS) $(TARGET_ASFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
+	@echo "  AS  $<"
+	@$(AS) $(TARGET_ASFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
 
 $(APP_ARCHIVE): $(OBJS)
 	@$(call MKDIR_P,$(dir $@))
@@ -72,8 +75,9 @@ else
 CC         ?= gcc
 CXX        ?= g++
 AS         ?= gcc
-CFLAGS     ?= -std=c2x -O2 -Wall -Wextra -Werror
-CXXFLAGS   ?= -std=c++2b -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti
+CFLAGS     ?= -std=c2x -O2 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections
+CXXFLAGS   ?= -std=c++2b -O2 -g -Wall -Wextra -Werror -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections
+LDFLAGS    ?= -Wl,--gc-sections
 INC_DIR    ?= sdk/include
 OUT_DIR    := build
 LINKER     := $(if $(strip $(CPP_SRCS)),$(CXX),$(CC))
@@ -109,10 +113,10 @@ $(OUT_DIR)/%.o: %.S
 
 $(OUT_DIR)/standalone.o: sdk/standalone.c
 	@$(call MKDIR_P,$(dir $@))
-	$(CC) -std=c2x -O2 -Wall -Wextra -Werror -c $< -o $@
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
 $(OUT_DIR)/$(APP_NAME)$(HOST_EXE_EXT): $(OBJS)
-	$(LINKER) $^ $(LINK_FLAGS) -o $@
+	$(LINKER) $^ $(LDFLAGS) $(LINK_FLAGS) -o $@
 
 $(OUT_DIR)/tests/%.o: tests/%.c
 	@$(call MKDIR_P,$(dir $@))
@@ -124,12 +128,12 @@ $(OUT_DIR)/tests/%.o: tests/%.cpp
 
 ifneq ($(strip $(TEST_C_BINS)),)
 $(TEST_C_BINS): $(OUT_DIR)/tests/%$(HOST_EXE_EXT): $(OUT_DIR)/tests/%.o $(OUT_DIR)/standalone.o
-	$(CC) $^ $(LINK_FLAGS) -o $@
+	$(CC) $^ $(LDFLAGS) $(LINK_FLAGS) -o $@
 endif
 
 ifneq ($(strip $(TEST_CPP_BINS)),)
 $(TEST_CPP_BINS): $(OUT_DIR)/tests/%$(HOST_EXE_EXT): $(OUT_DIR)/tests/%.o $(OUT_DIR)/standalone.o
-	$(CXX) $^ $(LINK_FLAGS) -o $@
+	$(CXX) $^ $(LDFLAGS) $(LINK_FLAGS) -o $@
 endif
 
 run: all

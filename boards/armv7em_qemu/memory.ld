@@ -68,6 +68,7 @@ SECTIONS
     {
         _sdata = .;
         *(.data*)
+        . = ALIGN(4);
         _edata = .;
     } > RAM AT > FLASH
     _sidata = LOADADDR(.data);
@@ -75,18 +76,19 @@ SECTIONS
     .bss (NOLOAD) : ALIGN(4)
     {
         _sbss = .;
+        . = ALIGN(32);
+        __start_app_stacks = .;
+        KEEP(*(.bss.app_stacks))
+        __stop_app_stacks = .;
+
         . = ALIGN(8);
         __start_app_tcbs = .;
         KEEP(*(.bss.app_tcbs))
         __stop_app_tcbs = .;
 
-        . = ALIGN(16);
-        __start_app_stacks = .;
-        KEEP(*(.bss.app_stacks))
-        __stop_app_stacks = .;
-
         *(.bss*)
         *(COMMON)
+        . = ALIGN(4);
         _ebss = .;
     } > RAM
 

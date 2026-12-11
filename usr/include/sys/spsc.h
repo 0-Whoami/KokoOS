@@ -14,6 +14,7 @@
 extern "C" {
 #endif
 #include <errno.h>
+#include <string.h>
 #ifdef __cplusplus
 }
 #endif
@@ -267,41 +268,6 @@ typedef struct spsc_ring {
     uint32_t tail; /**< Monotonic consumer byte read cursor. */
 } spsc_ring_t;
 
-/** @brief Alias-safe machine-word type for aligned SPSC ring copies. */
-typedef uintptr_t __attribute__((__may_alias__)) spsc_word_t;
-
-/**
- * @brief Internal byte-copy helper avoiding a libc `memcpy` dependency.
- *
- * Uses `uintptr_t` word copies when `dst` and `src` are mutually word-aligned
- * and `n >= sizeof(uintptr_t)`, with byte prologue/epilogue for unaligned heads/tails.
- *
- * @param dst Destination byte buffer.
- * @param src Source byte buffer.
- * @param n   Number of bytes to copy.
- */
-static inline void spsc_copy_bytes_(uint8_t *dst, const uint8_t *src, size_t n)
-{
-    if (n >= sizeof(uintptr_t) &&
-        (((uintptr_t)dst ^ (uintptr_t)src) & (sizeof(uintptr_t) - 1u)) == 0u) {
-        while (((uintptr_t)dst & (sizeof(uintptr_t) - 1u)) != 0u) {
-            *dst++ = *src++;
-            n--;
-        }
-        spsc_word_t *dw = (spsc_word_t *)(void *)dst;
-        const spsc_word_t *sw = (const spsc_word_t *)(const void *)src;
-        while (n >= sizeof(uintptr_t)) {
-            *dw++ = *sw++;
-            n -= sizeof(uintptr_t);
-        }
-        dst = (uint8_t *)dw;
-        src = (const uint8_t *)sw;
-    }
-    while (n-- > 0u) {
-        *dst++ = *src++;
-    }
-}
-
 /**
  * @brief Initializes a byte-oriented SPSC ring over a caller-provided buffer.
  *
@@ -373,9 +339,9 @@ static inline size_t spsc_ring_write(spsc_ring_t *r, const void *data, size_t le
         first = n;
     }
     const uint8_t *src = (const uint8_t *)data;
-    spsc_copy_bytes_(r->buf + idx, src, first);
+    os_memcpy(r->buf + idx, src, first);
     if (n > first) {
-        spsc_copy_bytes_(r->buf, src + first, n - first);
+        os_memcpy(r->buf, src + first, n - first);
     }
     __atomic_store_n(&r->head, (uint32_t)(h + (uint32_t)n), __ATOMIC_RELEASE);
     return n;
@@ -406,9 +372,9 @@ static inline size_t spsc_ring_read(spsc_ring_t *r, void *out, size_t len)
         first = n;
     }
     uint8_t *dst = (uint8_t *)out;
-    spsc_copy_bytes_(dst, r->buf + idx, first);
+    os_memcpy(dst, r->buf + idx, first);
     if (n > first) {
-        spsc_copy_bytes_(dst + first, r->buf, n - first);
+        os_memcpy(dst + first, r->buf, n - first);
     }
     __atomic_store_n(&r->tail, (uint32_t)(t + (uint32_t)n), __ATOMIC_RELEASE);
     return n;

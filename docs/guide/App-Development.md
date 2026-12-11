@@ -13,12 +13,17 @@ apps/template/
 │   ├── include/      # Synced copy of kernel/include + usr/include + config.h
 │   ├── standalone.c  # Minimal Linux host shim (ucontext threads, 5B mutex, 2B condvar)
 │   └── standalone.ld # Optional linker script exporting .init_1..3, .devices, .apps, .app_*, .bss.app_*
-└── src/
-    └── main.c        # App source (Makefile scans src/ recursively for *.c, *.cpp, *.S)
+├── src/
+│   └── main.c        # App source (Makefile scans src/ recursively for *.c, *.cpp, *.S)
+└── tests/
+    ├── test_sdk_c.c   # Standalone C SDK integration tests
+    └── test_sdk_cpp.cpp # Standalone C++23 SDK integration tests
 ```
 
 - **In-tree OS build (`STANDALONE=0`)**: The root `Makefile` passes `SDK_FLAGS` pointing directly to the live `kernel/include/`, `usr/include/`, and `build/<target>/config_include/`, ignoring `sdk/standalone.c`.
-- **Standalone build (`STANDALONE=1`)**: Compiling against `sdk/include/` and linking `sdk/standalone.c` provides cooperative `ucontext` scheduling, 5-byte `pthread_mutex_t` / 2-byte `pthread_cond_t` ABI compatibility, and a `weak` `main()` lifecycle runner. `sdk/standalone.c` declares `__start_*`/`__stop_*` section boundaries as `weak`, so linking with `sdk/standalone.ld` discovers all `.apps`, `.app_*`, and `.devices` sections automatically (while a plain test defining its own strong `main()` overrides the weak runner). Run `make sync-sdk` from the KokoOS root whenever OS/kernel headers change.
+- **Standalone build (`STANDALONE=1`)**: Compiling against `sdk/include/` and linking `sdk/standalone.c` provides cooperative `ucontext` scheduling, 5-byte `pthread_mutex_t` / 2-byte `pthread_cond_t` ABI compatibility, and a `weak` `main()` lifecycle runner. `sdk/standalone.c` declares `__start_*`/`__stop_*` section boundaries as `weak`, so linking with `sdk/standalone.ld` discovers all `.apps`, `.app_*`, and `.devices` sections automatically (while a plain test defining its own strong `main()` overrides the weak runner). Run `make sync-sdk` from the KokoOS root whenever OS/kernel headers change, and verify header parity with `make check-sdk`.
+- **Standalone SDK tests (`make -C apps/template test`)**: Compiles and runs every `tests/*.c` and `tests/*.cpp` test binary against `sdk/include/`, `sdk/standalone.c`, and `sdk/standalone.ld`, verifying SPSC queues, event flags, IPC channels, devices/`ioctl`, app hooks, and C++23 `os::*` wrappers.
+- **Scaffolding a new app (`make new-app NAME=<app>`)**: Creates `apps/<app>/Makefile` (copied from `apps/template/Makefile`) and a minimal `apps/<app>/src/main.c` using `APP_DEFINE`.
 
 ---
 
@@ -74,10 +79,11 @@ typedef struct app_entry {
 
 | Macro | Signature | Behavior |
 |-------|-----------|----------|
-| `ENTRY_DEFINE_EX` | `ENTRY_DEFINE_EX(ident, name_str, fn, roles_val, flags_val, prio_val, stack_bytes)` | Asserts `stack_bytes >= 512u`, defines static `_app_tcb_<ident>` (`.bss.app_tcbs`), `_app_stk_<ident>` (`.bss.app_stacks`), and `_app_entry_<ident>` (`.apps`). |
+| `ENTRY_DEFINE_EX` | `ENTRY_DEFINE_EX(ident, name_str, fn, roles_val, flags_val, prio_val, stack_bytes)` | Asserts `stack_bytes >= 512u`, 8-byte alignment (32-byte when `HAS_MPU=1`), and `prio_val < MAX_PRIORITIES - 1`; defines static `_app_tcb_<ident>` (`.bss.app_tcbs`), `_app_stk_<ident>` (`.bss.app_stacks`), and `_app_entry_<ident>` (`.apps`). |
 | `ENTRY_DEFINE` | `ENTRY_DEFINE(ident, name_str, fn, roles_val, prio_val, stack_bytes)` | Shorthand for `ENTRY_DEFINE_EX(..., APP_FLAG_NONE, ...)`. |
 | `APP_DEFINE_EX` | `APP_DEFINE_EX(name_str, fn, roles_val, flags_val, prio_val, stack_bytes)` | Invokes `ENTRY_DEFINE_EX(main, name_str, fn, roles_val, flags_val, prio_val, stack_bytes)` with the exact same `static int fn(int argc, char **argv)` signature as `ENTRY_DEFINE`. |
 | `APP_DEFINE` | `APP_DEFINE(name_str, fn, roles_val, prio_val, stack_bytes)` | Shorthand for `APP_DEFINE_EX(..., APP_FLAG_NONE, ...)`. |
+| `APP_MAIN` | `APP_MAIN(name_str, fn)` | Convenience shorthand expanding to `APP_DEFINE(name_str, fn, APP_ROLE_ONESHOT \| APP_ROLE_APP, ((MAX_PRIORITIES > 2u) ? (MAX_PRIORITIES / 2u) : 0u), DEFAULT_STACK_SIZE)`. |
 | `SERVICE_DEFINE_EX` | `SERVICE_DEFINE_EX(ident, name_str, roles_val, flags_val)` | Emits only `_app_entry_<ident>` in `.apps` (`entry = NULL`, `tcb = NULL`, `stack = NULL`, `stack_size = 0u`, `priority = 0u`) with zero `.bss.app_tcbs` / `.bss.app_stacks` overhead. |
 | `SERVICE_DEFINE` | `SERVICE_DEFINE(ident, name_str, roles_val)` | Shorthand for `SERVICE_DEFINE_EX(..., APP_FLAG_NONE)`. |
 

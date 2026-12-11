@@ -306,7 +306,7 @@ static int bench_os_main(void)
             uint64_t t0 = os_bench_now();
             for (uint32_t i = 0; i < iters; i++) {
                 int n = os_snprintf(line, sizeof(line), "id=%u hex=0x%08x msg=%s",
-                                    (unsigned)i, (unsigned)(i * 2654435761u), "koko");
+                                    (unsigned)i, (unsigned)(i * 2654435761u), "item");
                 os_bench_sink += (uintptr_t)n;
             }
             uint64_t dt = os_bench_now() - t0;

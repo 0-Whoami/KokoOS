@@ -126,7 +126,8 @@ extern "C"
  * Places `_app_tcb_<ident>` in `.bss.app_tcbs` (8-byte aligned), `_app_stk_<ident>`
  * in `.bss.app_stacks` (16-byte aligned, or 32-byte aligned when `HAS_MPU == 1`),
  * and `_app_entry_<ident>` in `.apps`.
- * Enforces `stack_bytes >= 512u` at compile time via `APP_STATIC_ASSERT`.
+ * Enforces `stack_bytes >= 512u`, 8-byte alignment (32-byte alignment when `HAS_MPU == 1`),
+ * and `prio_val < MAX_PRIORITIES - 1` at compile time via `APP_STATIC_ASSERT`.
  *
  * @param ident       Unique C identifier suffix for generated static symbols.
  * @param name_str    Unique string name used by app_find() and app_spawn().
@@ -134,11 +135,16 @@ extern "C"
  * @param roles_val   Bitwise OR of `APP_ROLE_*` values.
  * @param flags_val   Bitwise OR of `APP_FLAG_*` values.
  * @param prio_val    Task priority (`0` = highest, `< MAX_PRIORITIES - 1`).
- * @param stack_bytes Stack buffer size in bytes (`>= 512`).
+ * @param stack_bytes Stack buffer size in bytes (`>= 512`, 8-byte aligned, or 32-byte aligned when `HAS_MPU == 1`).
  * @note Must be invoked at file scope.
  */
 #define ENTRY_DEFINE_EX(ident, name_str, fn, roles_val, flags_val, prio_val, stack_bytes)              \
     APP_STATIC_ASSERT((stack_bytes) >= 512u, "Entry stack must be >= 512 bytes");                      \
+    APP_STATIC_ASSERT(((stack_bytes) % 8u) == 0u, "Entry stack must be 8-byte aligned");               \
+    APP_STATIC_ASSERT(!HAS_MPU || (((stack_bytes) % 32u) == 0u),                                       \
+                      "Entry stack must be 32-byte aligned when HAS_MPU=1");                           \
+    APP_STATIC_ASSERT((uint32_t)(prio_val) < (uint32_t)(MAX_PRIORITIES - 1u),                          \
+                      "Entry priority must be < MAX_PRIORITIES - 1");                                  \
     static task_t _app_tcb_##ident                                                                     \
         APP_SECTION_ATTR(".bss.app_tcbs", 8);                                                          \
     static uint8_t _app_stk_##ident[(stack_bytes)] APP_SECTION_ATTR(".bss.app_stacks", APP_STACK_ALIGN); \
@@ -192,6 +198,21 @@ extern "C"
  */
 #define APP_DEFINE(name_str, fn, roles_val, prio_val, stack_bytes) \
     APP_DEFINE_EX(name_str, fn, roles_val, APP_FLAG_NONE, prio_val, stack_bytes)
+
+/**
+ * @brief Convenience shorthand registering a primary application entry with default settings.
+ *
+ * Expands to APP_DEFINE() with `APP_ROLE_ONESHOT | APP_ROLE_APP`, default mid-range
+ * priority (`16` when `MAX_PRIORITIES == 32`, `MAX_PRIORITIES / 2` or `0` if `MAX_PRIORITIES == 2`),
+ * and `DEFAULT_STACK_SIZE` bytes of stack.
+ *
+ * @param name_str Unique string name.
+ * @param fn       Entry function `int (*)(int argc, char **argv)`.
+ * @note Must be invoked at file scope.
+ */
+#define APP_MAIN(name_str, fn)                                 \
+    APP_DEFINE(name_str, fn, APP_ROLE_ONESHOT | APP_ROLE_APP,  \
+               ((MAX_PRIORITIES > 2u) ? (MAX_PRIORITIES / 2u) : 0u), DEFAULT_STACK_SIZE)
 
 /**
  * @brief Registers a zero-stack service/manifest descriptor in `.apps` with explicit flags.

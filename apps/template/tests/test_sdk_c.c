@@ -627,10 +627,10 @@ static void test_devices(void)
     CHECK(ioctl(dfd, DEV_IOCTL_PING, NULL) == 0);
     CHECK(g_dev_ctx.pings == 1u);
 
-    CHECK(write(dfd, "koko", 4u) == 4);
+    CHECK(write(dfd, "test", 4u) == 4);
     memset(buf, 0, sizeof(buf));
     CHECK(read(dfd, buf, sizeof(buf)) == 4);
-    CHECK(memcmp(buf, "koko", 4u) == 0);
+    CHECK(memcmp(buf, "test", 4u) == 0);
     CHECK(close(dfd) == 0);
     CHECK(g_dev_ctx.closes == 1);
 }

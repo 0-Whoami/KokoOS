@@ -25,7 +25,8 @@
  *         if `size` were unlimited; values `>= (int)size` indicate truncation.
  * @note When `ENABLE_PRINTF_64` is non-zero, `%l` and `%ll` length modifiers are
  *       supported for `%d`, `%i`, `%u`, `%x`, and `%X`. When `ENABLE_PRINTF_64 == 0`,
- *       32-bit `int` / `unsigned int` arguments are assumed and `'l'` is not parsed.
+ *       32-bit `int` / `unsigned int` arguments are assumed; a single `%l` modifier
+ *       is consumed, while `%ll` is not parsed.
  */
 int os_vsnprintf(char *buf, size_t size, const char *fmt, va_list args);
 
@@ -44,25 +45,26 @@ int os_snprintf(char *buf, size_t size, const char *fmt, ...);
 /**
  * @brief Formats and writes a string to `STDOUT_FILENO`.
  *
- * Formats into a 256-byte internal stack buffer via os_vsnprintf() and writes
- * up to 255 bytes to `STDOUT_FILENO` using sys_write().
+ * Streams formatted output in `PRINTF_BUF_SIZE`-byte chunks on the stack,
+ * flushing full chunks (and any trailing remainder) directly to `STDOUT_FILENO`
+ * via sys_write() with no truncation cap.
  *
  * @param fmt NUL-terminated format string.
  * @param ... Format arguments matching `fmt`.
- * @return Full formatted character count (excluding NUL) from os_vsnprintf(),
- *         even if written output was truncated at 255 bytes.
- * @note Gated for 64-bit `%l`/`%ll` modifiers by `ENABLE_PRINTF_64`.
+ * @return Full number of formatted characters written (excluding any NUL byte).
+ * @note Gated for 64-bit `%l`/`%ll` modifiers by `ENABLE_PRINTF_64`; stack chunk
+ *       size is configured by `PRINTF_BUF_SIZE` (`256` on host, `64` on embedded).
  */
 int os_printf(const char *fmt, ...);
 
 /**
  * @brief Writes a string followed by a newline to `STDOUT_FILENO`.
  *
- * Equivalent to `os_printf("%s\n", s)`.
+ * Writes `s` (substituting `"(null)"` if `s == NULL`) and a trailing `'\n'`
+ * directly to `STDOUT_FILENO` via sys_write() with no length cap.
  *
  * @param s NUL-terminated string to output (or `NULL` to print `"(null)\n"`).
- * @return Total formatted character count including the trailing newline,
- *         subject to os_printf()'s 255-byte output cap.
+ * @return Total number of bytes written including the trailing newline (`strlen(s) + 1`).
  */
 int os_puts(const char *s);
 

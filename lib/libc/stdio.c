@@ -19,6 +19,8 @@
 typedef uint64_t fmt_uint_t;
 /** @brief Signed integer type used for formatted numeric conversion. */
 typedef int64_t  fmt_sint_t;
+/** @brief Maximum representable value of @ref fmt_uint_t. */
+#define FMT_UINT_MAX UINT64_MAX
 /** @brief Scratch buffer size in bytes for base-10/16 conversion (20 digits max + margin). */
 #define FMT_TMP_SIZE 21
 #else
@@ -26,6 +28,8 @@ typedef int64_t  fmt_sint_t;
 typedef uint32_t fmt_uint_t;
 /** @brief Signed integer type used for formatted numeric conversion. */
 typedef int32_t  fmt_sint_t;
+/** @brief Maximum representable value of @ref fmt_uint_t. */
+#define FMT_UINT_MAX UINT32_MAX
 /** @brief Scratch buffer size in bytes for base-10/16 conversion (10 digits max + margin). */
 #define FMT_TMP_SIZE 11
 #endif
@@ -147,11 +151,14 @@ static void out_uint(fmt_out_t *out, fmt_uint_t val, unsigned base, int upper,
  */
 static void out_ptr(fmt_out_t *out, uintptr_t val)
 {
+    out_char(out, '0');
+    out_char(out, 'x');
+#if UINTPTR_MAX <= FMT_UINT_MAX
+    out_uint(out, (fmt_uint_t)val, 16u, 0, 0, 0, ' ');
+#else
     char tmp[sizeof(uintptr_t) * 2u];
     unsigned idx = 0;
 
-    out_char(out, '0');
-    out_char(out, 'x');
     do {
         unsigned d = (unsigned)(val & 0xFu);
         tmp[idx++] = (char)(d < 10u ? '0' + d : 'a' + (d - 10u));
@@ -160,6 +167,7 @@ static void out_ptr(fmt_out_t *out, uintptr_t val)
     while (idx > 0) {
         out_char(out, tmp[--idx]);
     }
+#endif
 }
 
 /**

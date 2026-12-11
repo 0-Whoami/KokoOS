@@ -62,21 +62,23 @@ int  sys_close(int fd);
 /**
  * @brief Suspends the calling task for `seconds` seconds.
  *
- * Blocks the calling task in the scheduler for `(uint32_t)seconds * (uint32_t)TICK_HZ`
- * OS ticks via `sched_sleep_ticks()`.
+ * Converts `seconds` to `(uint32_t)seconds * (uint32_t)TICK_HZ` OS ticks—clamping
+ * to `UINT32_MAX` ticks when `seconds > UINT32_MAX / (uint32_t)TICK_HZ`—and
+ * blocks the calling task via `sched_sleep_ticks()`.
  *
  * @param seconds Duration to sleep in whole seconds.
  * @return Always `0`.
- * @warning The tick calculation `(uint32_t)seconds * (uint32_t)TICK_HZ` wraps
- *          modulo `2^32` if the product exceeds `UINT32_MAX`.
  */
 unsigned int sys_sleep(unsigned int seconds);
 
 /**
  * @brief Suspends the calling task for at least `usec` microseconds.
  *
- * Converts `usec` to `(usec * TICK_HZ) / 1000000u` OS ticks (rounding up to `1`
- * tick when `usec > 0` and the quotient is `0`) and blocks via `sched_sleep_ticks()`.
+ * Splits `usec` into whole seconds (`sec = usec / 1000000u`) and remainder
+ * microseconds (`rem = usec % 1000000u`) to avoid 32-bit overflow and 64-bit
+ * division, converts each to `TICK_HZ`-scaled OS ticks with saturation at
+ * `UINT32_MAX`, clamps any non-zero `usec > 0` converting to `0` ticks up to
+ * `1` tick, and blocks via `sched_sleep_ticks()`.
  *
  * @param usec Duration to sleep in microseconds.
  * @return Always `0`.

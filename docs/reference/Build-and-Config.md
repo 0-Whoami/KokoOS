@@ -1,6 +1,6 @@
 # Chapter 3: Build System & Configuration
 
-KokoOS uses a portable root `Makefile` with **zero mandatory Python** and **zero `find`/`grep`/`sh -c` dependencies**. Source discovery uses pure GNU Make (`rwildcard`), and host commands adapt across Linux, macOS, WSL/MSYS2/Git-Bash, and native Windows `cmd.exe`. Shared cross-toolchain selection lives in `boards/common/toolchain.mk` supporting both GCC (`TOOLCHAIN=gcc`) and Clang/LLVM (`TOOLCHAIN=clang`). Host Python is invoked only if a board provides `boards/<target>/prepare.py` or an app uses `build.py`.
+KokoOS uses a portable root `Makefile` with **zero mandatory Python** and **zero `find`/`grep`/`sh -c` dependencies**. Source discovery uses pure GNU Make (`rwildcard`), and host commands adapt across Linux, macOS, WSL/MSYS2/Git-Bash, and native Windows `cmd.exe`. Shared cross-toolchain selection lives in `boards/common/toolchain.mk` supporting both GCC (`TOOLCHAIN=gcc`) and Clang/LLVM (`TOOLCHAIN=clang`). Host Python is invoked only for `stack-usage`, `web`, or if an app uses `build.py`.
 
 ---
 
@@ -11,13 +11,18 @@ KokoOS uses a portable root `Makefile` with **zero mandatory Python** and **zero
 | Target                 | Action                                                                                                                                                                                                    |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `make` (or `make all`) | Generates `config.h` and `compile_commands.json`, compiles `libkernel.a`, `libos.a`, `init/main.c`, and discovered apps, and links `OUT_BIN` (`build/host/os` or `build/armv7em_qemu/os.elf` + `os.bin`). |
-| `make test`            | Builds `libkernel.a` standalone and compiles + runs `kernel/tests/test_kernel.c` (`build/host/test_kernel`).                                                                                              |
+| `make test`            | Builds `libkernel.a` standalone and compiles + runs `kernel/tests/test_kernel.c` (`build/host/test_kernel`). Errors if `CPU_ARCH != host`.                                                                            |
 | `make bench`           | Builds and runs standalone kernel (`kernel/tests/bench_kernel.c`) and OS/libc/IPC (`tools/bench_os.c`) microbenchmarks on host (`CPU_ARCH == host`).                                                      |
 | `make run`             | Runs `all` and executes `./build/host/os`. Errors if `CPU_ARCH != host`.                                                                                                                                  |
-| `make sync-sdk`        | Copies `kernel/include/`, `usr/include/`, and `build/<target>/config_include/config.h` into `apps/template/sdk/include/`.                                                                                 |
+| `make qemu`            | Runs `all` and boots `build/<target>/os.elf` in `qemu-system-arm` (`mps2-an385`, `cortex-m4`, semihosting enabled). Errors if `CPU_ARCH == host`.                                                         |
+| `make qemu-debug`      | Runs `all` and launches `qemu-system-arm` halted at reset with a GDB server on `tcp::1234` (`-S -gdb tcp::1234`). Errors if `CPU_ARCH == host`.                                                           |
+| `make sync-sdk`        | Copies `kernel/include/`, `usr/include/`, and `build/host/config_include/config.h` into `apps/template/sdk/include/`. Errors if `CPU_ARCH != host`.                                                       |
+| `make check-sdk`       | Verifies that `apps/template/sdk/include/` matches `kernel/include/` and `usr/include/` (excluding `config.h`) with no stale headers.                                                                     |
+| `make new-app NAME=<app>` | Scaffolds `apps/<app>/` with `apps/template/Makefile` and a minimal `src/main.c` using `APP_DEFINE`. Errors if `NAME` is unset or `apps/<app>/` already exists.                                         |
 | `make size`            | Builds `libkernel.a`, `libos.a`, and `init/main.o`, prints per-object section sizes via `$(SIZE)`, and also runs `$(SIZE) $(OUT_BIN)` if linked.                                                          |
-| `make stack-usage`     | Compiles C sources with `-fstack-usage -fcallgraph-info=su` into `build/<target>/stack_usage/` and runs `tools/stack_usage.py` to estimate call-chain stack bounds and warn on indirect/dynamic/external/cyclic paths. |
+| `make stack-usage`     | Compiles C and C++ sources (OS and all `BUILD_APPS`) with `-fstack-usage -fcallgraph-info=su` into `build/<target>/stack_usage/` and runs `tools/stack_usage.py` to estimate call-chain stack bounds and warn on indirect/dynamic/external/cyclic paths. |
 | `make docs`            | Runs `doxygen Doxyfile` to generate HTML API & internal documentation under `build/docs/html/index.html`.                                                                                                |
+| `make web`             | Runs `python3 web/build.py --repo-root . --out web/dist` to compile the landing site, Markdown docs, search index, and Doxygen bundle into `web/dist/`.                                                 |
 | `make clean`           | Removes `build/` and `compile_commands.json`.                                                                                                                                                             |
 
 ### Top-Level Variables

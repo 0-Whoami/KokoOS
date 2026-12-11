@@ -12,19 +12,19 @@
 extern "C" {
 #ifndef _Static_assert
 #define _Static_assert static_assert
-#define _KOKO_UNDEF_STATIC_ASSERT
+#define SYS_APP_UNDEF_STATIC_ASSERT
 #endif
 #ifndef _Noreturn
 #define _Noreturn [[noreturn]]
-#define _KOKO_UNDEF_NORETURN
+#define SYS_APP_UNDEF_NORETURN
 #endif
 #ifndef _Alignof
 #define _Alignof alignof
-#define _KOKO_UNDEF_ALIGNOF
+#define SYS_APP_UNDEF_ALIGNOF
 #endif
 #ifndef restrict
 #define restrict __restrict__
-#define _KOKO_UNDEF_RESTRICT
+#define SYS_APP_UNDEF_RESTRICT
 #endif
 
 #include "config_defaults.h"
@@ -35,21 +35,21 @@ extern "C" {
 #include "sys/ioctl.h"
 #include "unistd.h"
 
-#ifdef _KOKO_UNDEF_RESTRICT
+#ifdef SYS_APP_UNDEF_RESTRICT
 #undef restrict
-#undef _KOKO_UNDEF_RESTRICT
+#undef SYS_APP_UNDEF_RESTRICT
 #endif
-#ifdef _KOKO_UNDEF_ALIGNOF
+#ifdef SYS_APP_UNDEF_ALIGNOF
 #undef _Alignof
-#undef _KOKO_UNDEF_ALIGNOF
+#undef SYS_APP_UNDEF_ALIGNOF
 #endif
-#ifdef _KOKO_UNDEF_NORETURN
+#ifdef SYS_APP_UNDEF_NORETURN
 #undef _Noreturn
-#undef _KOKO_UNDEF_NORETURN
+#undef SYS_APP_UNDEF_NORETURN
 #endif
-#ifdef _KOKO_UNDEF_STATIC_ASSERT
+#ifdef SYS_APP_UNDEF_STATIC_ASSERT
 #undef _Static_assert
-#undef _KOKO_UNDEF_STATIC_ASSERT
+#undef SYS_APP_UNDEF_STATIC_ASSERT
 #endif
 }
 
