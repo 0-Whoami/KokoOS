@@ -184,4 +184,4 @@ C++ apps compiled with `-std=c++2b -fno-exceptions -fno-rtti` can include `<sys/
 
 ---
 
-**Previous:** [Chapter 3: Build System & Configuration](./Build-and-Config.md) | **Next:** [Chapter 5: OS API & Driver Reference](./OS-API-Reference.md)
+**Previous:** [Chapter 3: Build System & Configuration](../reference/Build-and-Config.md) | **Next:** [Chapter 5: OS API & Driver Reference](../reference/OS-API-Reference.md)

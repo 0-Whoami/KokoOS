@@ -157,4 +157,4 @@ This produces:
 
 ---
 
-**Next Chapter:** [Chapter 2: Architecture & Boot Flow](./Architecture.md)
+**Next Chapter:** [Chapter 2: Architecture & Boot Flow](../internals/Architecture.md)

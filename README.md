@@ -54,9 +54,10 @@ make docs
 | `apps/`        | Application modules (`apps/template/`, etc.)                                                                                                              |
 | `Makefile`     | GNU Make build orchestrator, `config.h` generator, `size` report, `docs` generation, and SDK header sync                                                  |
 | `Doxyfile`     | Doxygen configuration (`build/docs/html/index.html`) for the C/C++/ASM codebase                                                                           |
-| `docs/wiki/`   | Full KokoOS documentation book and specifications                                                                                                         |
+| `docs/`        | Full KokoOS documentation (`docs/guide/`, `docs/reference/`, `docs/internals/`)                                                                           |
+| `web/`         | KokoOS website & static docs builder (`web/build.py`)                                                                                                     |
 | `AGENTS.md`    | Coding and mandatory documentation guidelines                                                                                                             |
 
 ## Documentation
 
-Start at the **[KokoOS Wiki](./docs/wiki/Home.md)** or jump straight to **[Getting Started](./docs/wiki/Getting-Started.md)**.
+Start at the **[KokoOS Documentation](./docs/README.md)** or jump straight to **[Getting Started](./docs/guide/Getting-Started.md)**.

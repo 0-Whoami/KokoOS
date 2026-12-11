@@ -114,7 +114,7 @@ COMMA := ,
 TEMPLATE_C_SRCS   := $(call rwildcard,apps/template/src,*.c)
 TEMPLATE_CPP_SRCS := $(call rwildcard,apps/template/src,*.cpp)
 
-.PHONY: all test bench run sync-sdk size stack-usage docs clean FORCE
+.PHONY: all test bench run sync-sdk size stack-usage docs web clean FORCE
 
 all: $(OUT_BIN) compile_commands.json
 
@@ -275,6 +275,10 @@ stack-usage: $(SU_HAL_OBJS) $(SU_KRN_OBJS) $(SU_OS_OBJS) $(SU_APP_OBJS)
 docs:
 	doxygen Doxyfile
 	@echo "  DOCS -> build/docs/html/index.html"
+
+web:
+	python3 web/build.py
+	@echo "  WEB -> web/dist/index.html"
 
 clean:
 	@$(call RM_RF,build compile_commands.json)

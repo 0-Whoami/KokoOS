@@ -133,4 +133,4 @@ $(OBJCOPY) --redefine-sym main=app_<name>_main libapp_<name>.a
 
 ---
 
-**Previous:** [Chapter 2: Architecture & Boot Flow](./Architecture.md) | **Next:** [Chapter 4: Application Development](./App-Development.md)
+**Previous:** [Chapter 2: Architecture & Boot Flow](../internals/Architecture.md) | **Next:** [Chapter 4: Application Development](../guide/App-Development.md)

@@ -79,4 +79,4 @@ Under `-ffunction-sections -fdata-sections` and `-Wl,--gc-sections`, disabled ho
 
 ---
 
-**Previous:** [Chapter 5: OS API & Driver Reference](./OS-API-Reference.md) | **Next:** [Chapter 7: Codebase Reading Guide](./Reading-Guide.md)
+**Previous:** [Chapter 5: OS API & Driver Reference](../reference/OS-API-Reference.md) | **Next:** [Chapter 7: Codebase Reading Guide](../guide/Reading-Guide.md)

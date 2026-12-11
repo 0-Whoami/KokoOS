@@ -1,11 +1,11 @@
-<svg viewBox="0 0 22 29" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 22 29" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Koko full mascot">
   <style>
     svg {
-      fill: #fff;
+      fill: var(--koko-fill, #ffffff);
     }
     .shade {
-      fill: currentColor;
-      opacity: 0.2;
+      fill: var(--koko-shade, #000840);
+      opacity: var(--koko-shade-opacity, 0.22);
     }
   </style>
 

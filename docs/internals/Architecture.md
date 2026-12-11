@@ -125,4 +125,4 @@ flowchart TD
 
 ---
 
-**Previous:** [Chapter 1: Getting Started](./Getting-Started.md) | **Next:** [Chapter 3: Build System & Configuration](./Build-and-Config.md)
+**Previous:** [Chapter 1: Getting Started](../guide/Getting-Started.md) | **Next:** [Chapter 3: Build System & Configuration](../reference/Build-and-Config.md)

@@ -1,17 +1,17 @@
-<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Koko mascot">
   <style>
     svg {
-      fill: #fff;
+      fill: var(--koko-fill, #ffffff);
     }
     .skin {
-      fill: #efd1ff;
+      fill: var(--koko-skin, #efd1ff);
     }
     .deep {
-      fill: #000840;
+      fill: var(--koko-deep, #000840);
     }
     .shade {
-      fill: currentColor;
-      opacity: 0.2;
+      fill: var(--koko-shade, #000840);
+      opacity: var(--koko-shade-opacity, 0.22);
     }
     .squish {
       transform-box: fill-box;
@@ -29,6 +29,12 @@
       2%,
       100% {
         transform: scaleY(1);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .squish {
+        animation: none;
       }
     }
   </style>
@@ -59,7 +65,6 @@
     <path
       d="M2 11v1h1v-1zM3 12v1h1v-1zM4 13v1h2v-1H5zM13 11v1h1v-1zM13 12H12v1h1zM12 13H11v1h1zM2 8h1v1H2zM13 6h1v1h-1zM10 4h1v1h-1zM2 3h1v1H2zM2 5h1v2H2z"
     />
-    <!-- <path opacity="1" d="M2 6h1v1H2zM4 13h1v1H4z" /> -->
     <path opacity=".1" d="m9 10v1h-2v1h1v1h1v-1h1v1h1v-1h1v-1h-2v-1z" />
   </g>
 </svg>

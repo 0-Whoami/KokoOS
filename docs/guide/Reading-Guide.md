@@ -93,8 +93,8 @@ Read the kernel in interface-then-implementation order:
 | Add a `/dev/*` device driver           | `drivers/tty.c`, `usr/include/sys/device.h`, `fs/file.c`                                      |
 | Debug task switching or priorities     | `kernel/src/sched.c`, `kernel/arch/*/arch.c`, `kernel/tests/test_kernel.c`                    |
 | Understand mutex/condvar blocking      | `kernel/src/pthread.c`, `kernel/src/sched.c` (`sched_wait_*`)                                 |
-| Port to a new MCU or board             | `kernel/include/arch.h`, `boards/armv7em_qemu/`, [Chapter 6](./Porting-and-Hardware-Accel.md) |
+| Port to a new MCU or board             | `kernel/include/arch.h`, `boards/armv7em_qemu/`, [Chapter 6](../internals/Porting-and-Hardware-Accel.md) |
 
 ---
 
-**Previous:** [Chapter 6: Porting & Hardware Acceleration](./Porting-and-Hardware-Accel.md) | **Back to:** [Wiki Home](./Home.md)
+**Previous:** [Chapter 6: Porting & Hardware Acceleration](../internals/Porting-and-Hardware-Accel.md) | **Back to:** [Docs Home](../README.md)
