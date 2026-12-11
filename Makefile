@@ -273,6 +273,7 @@ stack-usage: $(SU_HAL_OBJS) $(SU_KRN_OBJS) $(SU_OS_OBJS) $(SU_APP_OBJS)
 	@python3 tools/stack_usage.py $(SU_DIR) --target $(TARGET)
 
 docs:
+	@$(call MKDIR_P,build/docs)
 	doxygen Doxyfile
 	@echo "  DOCS -> build/docs/html/index.html"
 
