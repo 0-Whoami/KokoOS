@@ -1,0 +1,11 @@
+Glossary terms needed for A1 documentation:
+- architecture
+- armv7e-m
+- device
+- hardware-abstraction
+- noload
+- bss
+- canary
+- initcall
+- uart
+- ucontext_t
