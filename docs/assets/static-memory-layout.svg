@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 480 500" role="img" aria-labelledby="title desc">
+  <title id="title">KokoOS static memory layout</title>
+  <desc id="desc">Compile-time memory groups include idle storage, application task and stack storage, optional dynamic pools, and optional file descriptor storage.</desc>
+  <rect width="480" height="500" rx="12" fill="#f8fafc"/>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="240" y="34" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">Static memory model</text>
+
+    <rect x="50" y="58" width="380" height="58" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <text x="240" y="82" text-anchor="middle" font-size="17" font-weight="700" fill="#4c1d95">Idle task slot and stack</text>
+    <text x="240" y="102" text-anchor="middle" font-size="13" fill="#1e293b">Dedicated idle storage; slot 0</text>
+
+    <rect x="50" y="132" width="380" height="92" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="240" y="156" text-anchor="middle" font-size="17" font-weight="700" fill="#1e3a8a">Application static storage</text>
+    <text x="240" y="181" text-anchor="middle" font-size="14" fill="#1e293b">One TCB in .bss.app_tcbs</text>
+    <text x="240" y="205" text-anchor="middle" font-size="14" fill="#1e293b">One exact-sized stack in .bss.app_stacks</text>
+
+    <rect x="50" y="240" width="380" height="68" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+    <text x="240" y="264" text-anchor="middle" font-size="17" font-weight="700" fill="#115e59">App descriptors</text>
+    <text x="240" y="288" text-anchor="middle" font-size="14" fill="#1e293b">Packed into .apps</text>
+
+    <rect x="50" y="324" width="380" height="68" rx="8" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+    <text x="240" y="348" text-anchor="middle" font-size="17" font-weight="700" fill="#9a3412">Optional runtime pools</text>
+    <text x="240" y="372" text-anchor="middle" font-size="14" fill="#1e293b">Dynamic tasks and default stacks</text>
+
+    <rect x="50" y="408" width="380" height="68" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+    <text x="240" y="432" text-anchor="middle" font-size="17" font-weight="700" fill="#334155">Optional file and spawn storage</text>
+    <text x="240" y="456" text-anchor="middle" font-size="14" fill="#1e293b">File descriptors and spawn argument slots</text>
+  </g>
+</svg>
