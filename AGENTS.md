@@ -40,6 +40,9 @@
 ## Documentation (Mandatory Before Pushing)
 
 - **No push without updated docs**: Every change to build rules, `CONFIG_KEYS`, public headers, linker sections, boot flow, drivers, apps, or kernel behavior **must** update the affected documentation before pushing (`README.md`, `docs/`, and `kernel/readme.md` + `kernel/docs/` when `kernel/` changes).
+- Run `python3 scripts/check_docs.py` before submitting changes. It verifies source-path coverage, glossary heading links, and relative Markdown links and images. Source files under `kernel/src/`, `kernel/include/`, `kernel/arch/`, `init/`, `fs/`, `drivers/`, `lib/`, `usr/include/`, `boards/`, and `apps/template/sdk/` must be named in `docs/` or `kernel/docs/`.
+- Every first-use glossary link must point to an existing heading in `docs/glossary.md`. Fix broken relative Markdown links and images before submitting.
+- The pull request template includes a documentation checkbox. Complete it for every pull request, including when a documentation update is not needed.
 - **Verify against code**: State only exact file paths, symbol names, types, valid ranges, return/error conventions, and compile-time flags verified in the source.
 - **Clarity & specification**: Lead with a concise mental model (how and why it works), then give the exact specification (tables, signatures, invariants) with minimal ambiguity.
 - **Sync SDK headers**: Run `make sync-sdk` whenever `kernel/include/` or `usr/include/` changes.
