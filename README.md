@@ -1,63 +1,60 @@
 # KokoOS
 
-**KokoOS** is a minimal, deterministic, Unix/Linux-style RTOS written in C (`-std=c2x` / C23) for near-bare-metal speed and footprint.
+![KokoOS mascot](web/assets/mascot_body.svg)
 
-## Highlights
+KokoOS is a small [RTOS](./docs/glossary.md#rtos) with familiar file and thread interfaces.
 
-- **Zero-Unused-Overhead & Linker-Section Packing**: Target capabilities, static pool sizes (`MAX_DYNAMIC_TASKS=0`, `MAX_FILES=0`, `MAX_SPAWN_SLOTS=0`), kernel/libc tuning (`SCHED_RR_TICKS`, `PRINTF_BUF_SIZE`, `CRC32_FAST`, `ENABLE_FD_ACCESS_CHECK`, `ENABLE_TASK_JOIN`, `ENABLE_TASK_ERRNO`, `ENABLE_CONDVAR`, `ENABLE_PRINTF_64`, `ENABLE_STACK_GUARD`), hardware protection/interrupts (`HAS_MPU`, `KERNEL_IRQ_PRIO`), and hardware accelerators resolve at compile time via generated `config.h` constants (`#if`, `_Static_assert`). Apps emit per-entry TCBs/stacks into `.bss.app_tcbs`/`.bss.app_stacks` (or zero `.bss` via `SERVICE_DEFINE`) and opt-in hooks into `.app_init`/`.app_exit`/`.app_event`/`.app_sleep`/`.app_wake`, so unused features and pools emit zero code and zero RAM.
-- **Portable Pure-`Makefile` Cross-Compilation**: Building uses pure GNU Make (`rwildcard` with zero `find`/`grep`/`sh -c` dependency) across Linux, macOS, and Windows hosts, with shared `boards/common/toolchain.mk` supporting both GCC (`TOOLCHAIN=gcc`, `CROSS_COMPILE=...`) and Clang/LLVM (`TOOLCHAIN=clang`, `LLVM_TRIPLE=...`), plus `OPT_LEVEL` and `ENABLE_LTO=1`. Host Python is strictly optional (only invoked if a board provides `prepare.py` or an app uses `build.py`).
-- **Independent Kernel Submodule**: `kernel/` (`KokoOS_kernel`) has zero dependencies on the OS layer or apps and passes its own standalone test suite (`make test`). On ARMv7E-M, `arch_irq_lock()`, `arch_irq_unlock()`, `arch_yield()`, and `arch_tick_now()` compile `static inline` via `arch_inline.h` (`BASEPRI` = `KERNEL_IRQ_PRIO` for zero-latency high-priority ISRs), with an inline assembly `PendSV` context-switch fast-path when `!(HAS_MPU || ENABLE_STACK_GUARD)`.
-- **Unix/Linux Workflow & Lock-Free IPC**: Familiar directory layout (`init/`, `fs/`, `drivers/`, `lib/libc/`, `usr/include/`) with POSIX-style APIs (`pthread_create`, `open`, `read`, `write`, `close`, `ioctl`, `errno`, `sleep`, `usleep`), compile-time typed SPSC rings (`sys/spsc.h`), event flags/wait groups (`sys/event.h`), zero-copy IPC channels (`sys/ipc.h`), and zero-cost C++23 wrappers (`sys/app.hpp`).
-- **Multi-Entry, Multi-Role Apps**: Apps register entry points in `.apps` with `APP_DEFINE` / `ENTRY_DEFINE` / `SERVICE_DEFINE` and combinable roles (`APP_ROLE_DAEMON | APP_ROLE_SERVICE | APP_ROLE_COMMAND | APP_ROLE_ONESHOT | APP_ROLE_APP`) plus opt-in `APP_ON_*` hooks—with zero heap allocation.
-- **Independent App Development**: Clone `apps/template/` standalone with `sdk/include/` and `sdk/standalone.{c,ld}` to build with `make run`, or drop an app into `apps/` for automatic header syncing (`make sync-sdk`) and single-image linking.
+[Docs](./docs/README.md) · [Glossary](./docs/glossary.md) · [Contributing](./AGENTS.md) · [Website](./web/)
 
-## Quick Start (Linux Host — No Hardware Required)
+[![CI](https://github.com/0-Whoami/KokoOS/actions/workflows/ci.yml/badge.svg)](https://github.com/0-Whoami/KokoOS/actions/workflows/ci.yml)
+![Last commit](https://img.shields.io/github/last-commit/0-Whoami/KokoOS)
 
-```sh
-# Clone with the kernel submodule
-git clone --recursive https://github.com/0-Whoami/KokoOS.git
-cd KokoOS
+## What is KokoOS?
 
-# Run standalone kernel unit tests
-make test
+Small projects for [embedded targets](./docs/glossary.md#embedded-target) need predictable behavior and tight memory use, but a full operating system can bring more machinery than a small target needs.
 
-# Run kernel and OS/libc/IPC microbenchmarks (host)
-make bench
+KokoOS aims to keep the [kernel](./docs/glossary.md#kernel) and OS layer small, using [compile-time](./docs/glossary.md#compile-time) configuration and familiar interfaces for apps.
 
-# Build and run the OS (add APPS=<app> or WITH_TEMPLATE=1)
-make run
+The repository includes host-side kernel tests and a host build-and-run path, as well as an ARM target and a QEMU run target.
 
-# Inspect static text/data/bss sizes
-make size
+## Quick start
 
-# Cross-compile for ARMv7E-M (Cortex-M4)
-make ARCH=arm
+1. Clone the repository with its kernel [submodule](./docs/glossary.md#submodule), then enter the project:
+   ```sh
+   git clone --recursive https://github.com/0-Whoami/KokoOS.git
+   cd KokoOS
+   ```
+2. Run the host-side kernel tests: `make test`.
+3. Build and run KokoOS on the host: `make run`.
 
-# Sync updated kernel + OS headers into apps/template/sdk/include
-make sync-sdk
+## Project map
 
-# Generate Doxygen HTML documentation (requires doxygen)
-make docs
-```
+| Area | Project path | Documentation |
+| --- | --- | --- |
+| Getting started | `init/`, `apps/` | [Getting Started](./docs/guide/Getting-Started.md) |
+| Architecture and boot | `kernel/`, `init/` | [Architecture & Boot Flow](./docs/internals/Architecture.md) |
+| Build and configuration | `Makefile`, `boards/` | [Build System & Configuration](./docs/reference/Build-and-Config.md) |
+| Application development | `apps/` | [Application Development](./docs/guide/App-Development.md) |
+| OS APIs and drivers | `fs/`, `drivers/`, `usr/include/` | [OS API & Driver Reference](./docs/reference/OS-API-Reference.md) |
+| Porting and acceleration | `kernel/`, `boards/` | [Porting & Hardware Acceleration](./docs/internals/Porting-and-Hardware-Accel.md) |
+| Reading the codebase | Repository-wide | [Codebase Reading Guide](./docs/guide/Reading-Guide.md) |
 
-## Repository Structure
+## Requirements and build details
 
-| Path           | Purpose                                                                                                                                                   |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kernel/`      | Independent RTOS kernel submodule (`arch/`, `include/`, `src/`, `tests/`, `docs/`)                                                                        |
-| `init/`        | OS boot sequence (`os_boot`), `.init_1..3` runner, static app launcher & `.app_*` hook dispatch                                                           |
-| `fs/`          | Static `/dev` file descriptor table (`MAX_FILES`, or zero-RAM stdio-only at `0`) and Unix I/O dispatch (`sys_open`, `sys_read`, etc.)                     |
-| `drivers/`     | Hardware & host-simulated device drivers (`/dev/tty0`)                                                                                                    |
-| `lib/libc/`    | Minimal zero-heap freestanding C library (`string.c`, `stdio.c` with `ENABLE_PRINTF_64`, `stdlib.c`)                                                      |
-| `usr/include/` | Public Unix-style OS headers (`unistd.h`, `fcntl.h`, `sys/app.h`, `sys/app.hpp`, `sys/device.h`, `sys/ioctl.h`, `sys/spsc.h`, `sys/event.h`, `sys/ipc.h`) |
-| `boards/`      | Target board configurations (`host`, `armv7em_qemu`), `common/toolchain.mk`, and linker scripts                                                           |
-| `apps/`        | Application modules (`apps/template/`, etc.)                                                                                                              |
-| `Makefile`     | GNU Make build orchestrator, `config.h` generator, `size` report, `docs` generation, and SDK header sync                                                  |
-| `Doxyfile`     | Doxygen configuration (`build/docs/html/index.html`) for the C/C++/ASM codebase                                                                           |
-| `docs/`        | Full KokoOS documentation (`docs/guide/`, `docs/reference/`, `docs/internals/`)                                                                           |
-| `web/`         | KokoOS website & static docs submodule (`web/build.py`)                                                                                                   |
-| `AGENTS.md`    | Coding and mandatory documentation guidelines                                                                                                             |
+<details>
+<summary>Build targets and tools</summary>
 
-## Documentation
+- The default target is `host` (`Makefile`, target `all`). `make test` and `make run` are host-only (`Makefile`, targets `test` and `run`).
+- `ARCH=arm` selects `armv7em_qemu`; `make qemu` runs that target with `qemu-system-arm` (`Makefile`, variables `ARCH` and `TARGET`, target `qemu`).
+- `make docs` runs Doxygen and writes HTML documentation to `build/docs/html/index.html` (`Makefile`, target `docs`).
+- Building requires the configured compiler and archiver (`boards/common/toolchain.mk`, `TARGET_CC` and `TARGET_AR`).
 
-Start at the **[KokoOS Documentation](./docs/README.md)** or jump straight to **[Getting Started](./docs/guide/Getting-Started.md)**.
+</details>
+
+## Contributing
+
+Start with the [Codebase Reading Guide](./docs/guide/Reading-Guide.md) to orient yourself. Use [GitHub Issues](https://github.com/0-Whoami/KokoOS/issues) to discuss a proposed change.
+
+## License
+
+License terms: Needs verification.
