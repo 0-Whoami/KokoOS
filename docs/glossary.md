@@ -1,113 +1,386 @@
 # Glossary
 
+## app
+
+A named program entry that KokoOS can start or expose as a command.
+See `usr/include/sys/app.h` (`app_entry_t`).
+
+## architecture
+
+A CPU-specific implementation of KokoOS's task and interrupt contracts.
+See `kernel/include/arch.h`.
+
+## architecture backend
+
+The target-specific code that starts tasks, switches contexts, and manages interrupts.
+See `kernel/include/arch.h` (`arch_init`).
+
+## ARMv7E-M
+
+The ARM Cortex-M4/M7 target supported by KokoOS.
+See `kernel/include/config_defaults.h` (`TARGET_ARMV7EM`).
+
 ## BASEPRI
 
-TBD
+An ARMv7E-M register that masks interrupts at or below a selected priority.
+See `kernel/include/arch.h` (`arch_irq_lock`).
+
+## bss
+
+The part of an image that holds zero-initialized data at runtime.
+See `boards/host/sections.ld` (`.bss`).
+
+## build target
+
+A named Make command that builds, runs, tests, or analyzes an image.
+See `Makefile` (`make all`).
+
+## build variable
+
+A Make value that selects tools, files, flags, or configuration.
+See `Makefile` (`CONFIG_KEYS`).
+
+## canary
+
+A known value placed near a stack boundary to detect overwrite.
+See `kernel/include/arch.h` (`arch_stack_guard_init`).
 
 ## command
 
-TBD
+An application entry started on demand by name.
+See `usr/include/sys/app.h` (`APP_ROLE_COMMAND`).
+
+## command-line override
+
+A Make variable value passed on the command line that replaces a board default.
+See `Makefile` (`CONFIG_KEYS`).
 
 ## compile-time
 
-TBD
+A setting or check resolved while compiling rather than while running.
+See `kernel/include/config_defaults.h`.
+
+## condition variable
+
+A synchronization object that lets a task wait until another task signals a change.
+See `kernel/include/pthread.h` (`pthread_cond_t`).
 
 ## CONFIG_KEYS
 
-TBD
+The list of configuration names written to generated `config.h`.
+See `Makefile` (`CONFIG_KEYS`).
 
 ## context switch
 
-TBD
+The save-and-restore operation that moves CPU execution from one task to another.
+See `kernel/include/arch.h` (`arch_switch_context`).
+
+## CRC-32
+
+A 32-bit checksum calculated from input bytes using a polynomial.
+See `kernel/include/accel.h` (`accel_crc32`).
+
+## critical section
+
+A short region where interrupts or signals are masked to protect shared state.
+See `kernel/include/arch.h` (`arch_irq_lock`).
 
 ## daemon
 
-TBD
+An application entry that starts automatically and keeps running.
+See `usr/include/sys/app.h` (`APP_ROLE_DAEMON`).
+
+## device
+
+A named object that supplies open, read, write, close, and control callbacks.
+See `usr/include/sys/device.h` (`device_t`).
+
+## device driver
+
+Code that connects a registered device name to its hardware operations.
+See `usr/include/sys/device.h` (`file_ops_t`).
+
+## DMA
+
+Hardware-assisted memory copying dispatched at compile time when `HAS_DMA` is enabled.
+See `kernel/include/accel.h` (`arch_accel_copy`).
 
 ## Doxygen
 
-TBD
+A tool that creates API documentation from source comments.
+See `Makefile` (`make docs`).
+
+## driver callback
+
+A function in a device operation table that handles one I/O operation.
+See `usr/include/sys/device.h` (`file_ops_t`).
+
+## DSP
+
+Digital signal processing hardware used for a faster signed dot product.
+See `kernel/include/accel.h` (`accel_dot_i16`).
+
+## dynamic task pool
+
+A fixed set of task control blocks and stacks reused for dynamically created tasks.
+See `kernel/include/config_defaults.h` (`MAX_DYNAMIC_TASKS`).
+
+## embedded target
+
+A board-based build that runs directly on microcontroller hardware.
+See `kernel/include/config_defaults.h` (`TARGET_ARMV7EM`).
 
 ## errno
 
-TBD
+The active error code: per-task after scheduling starts when `ENABLE_TASK_ERRNO` is enabled, or shared otherwise.
+See `kernel/include/errno.h` (`errno_location`).
+
+## event flags
+
+A 32-bit atomic bitmask used to signal and consume events.
+See `usr/include/sys/event.h` (`event_flags_t`).
+
+## exception frame
+
+The saved CPU register set that an ARM exception uses to enter and leave a handler.
+See `kernel/include/arch.h` (`arch_stack_init`).
 
 ## file descriptor
 
-TBD
+A small integer that identifies an open device or standard I/O stream.
+See `usr/include/unistd.h` (`STDIN_FILENO`).
+
+## FPU
+
+Hardware that stores and processes floating-point registers.
+See `kernel/include/config_defaults.h` (`HAS_FPU`).
 
 ## freestanding
 
-TBD
+A C environment without the usual hosted operating-system runtime.
+See `usr/include/string.h` (`os_memcpy`).
+
+## hardware abstraction
+
+A boundary that lets the OS use a common interface across different hardware.
+See `kernel/include/arch.h`.
+
+## host target
+
+A build that runs KokoOS as a Linux process using host system calls.
+See `kernel/include/config_defaults.h` (`TARGET_HOST`).
+
+## idle task
+
+A dedicated task that runs when no user task is ready.
+See `kernel/include/sched.h` (`task_t`).
+
+## initcall
+
+A boot-time function registered in a linker section for ordered startup.
+See `usr/include/sys/init.h` (`init_call_t`).
+
+## ioctl
+
+A device-specific control operation identified by an encoded request value.
+See `usr/include/sys/ioctl.h` (`IOCTL_CMD_SIZE`).
 
 ## IRQ
 
-TBD
+A hardware interrupt that can pause normal execution.
+See `kernel/include/arch.h` (`arch_irq_lock`).
 
 ## ISR
 
-TBD
+A function that handles a hardware interrupt.
+See `kernel/include/sched.h` (`sched_tick_isr`).
+
+## kernel
+
+The scheduler and architecture layer that manages tasks and CPU state.
+See `kernel/include/sched.h`.
+
+## libc
+
+The small freestanding C library provided for KokoOS applications.
+See `usr/include/stdio.h` (`os_printf`).
 
 ## linker script
 
-TBD
+A file that assigns sections to memory regions and defines boundary symbols.
+See `boards/host/sections.ld`.
 
 ## linker section
 
-TBD
+A named region in an object file used to collect related data or functions.
+See `usr/include/sys/init.h` (`INIT_SECTION_ATTR`).
+
+## lock-free
+
+An algorithm that makes progress without a mutex or other blocking lock.
+See `usr/include/sys/spsc.h` (`SPSC_DEFINE`).
 
 ## MPU
 
-TBD
+An ARM memory protection unit that can enforce a no-access stack guard.
+See `kernel/include/config_defaults.h` (`HAS_MPU`).
+
+## mutex
+
+A lock that lets one task own a shared resource at a time.
+See `kernel/include/pthread.h` (`pthread_mutex_t`).
+
+## NOLOAD
+
+A linker directive that reserves memory without loading initial contents.
+See `boards/host/sections.ld` (`.bss.app_stacks`).
 
 ## one-shot
 
-TBD
+An application entry that starts once at boot and then exits.
+See `usr/include/sys/app.h` (`APP_ROLE_ONESHOT`).
 
 ## PendSV
 
-TBD
+An ARM exception used to defer a task context switch until interrupt exit.
+See `kernel/include/arch.h` (`arch_switch_context`).
 
 ## POSIX
 
-TBD
+A set of portable operating-system API conventions used by KokoOS wrappers.
+See `kernel/include/pthread.h`.
+
+## priority
+
+A number that ranks runnable tasks; lower values run first.
+See `kernel/include/sched.h` (`task_t`).
+
+## priority inheritance
+
+A rule that temporarily raises a mutex owner's priority to help a waiting task.
+See `kernel/include/pthread.h` (`pthread_mutex_lock`).
+
+## ready queue
+
+A first-in, first-out list of tasks ready to run at one priority.
+See `kernel/include/sched.h` (`sched_yield`).
+
+## round-robin scheduling
+
+A policy that rotates equal-priority tasks after their time slice.
+See `kernel/include/config_defaults.h` (`SCHED_ROUND_ROBIN`).
 
 ## RTOS
 
-TBD
+A real-time operating system that schedules tasks and coordinates timing.
+See `kernel/include/sched.h`.
+
+## scheduler
+
+The kernel component that selects, blocks, wakes, and switches tasks.
+See `kernel/include/sched.h` (`sched_start`).
+
+## SDK
+
+The headers and configuration copied for a standalone application build.
+See `Makefile` (`make sync-sdk`).
 
 ## service
 
-TBD
+An application entry that supplies event or lifecycle hooks without a normal app stack.
+See `usr/include/sys/app.h` (`SERVICE_DEFINE`).
+
+## sleep hook
+
+A callback invoked immediately before or after the idle task sleeps.
+See `kernel/include/config_defaults.h` (`ENABLE_SLEEP_HOOKS`).
+
+## sleep list
+
+A list of sleeping tasks ordered by their wake tick.
+See `kernel/include/sched.h` (`sched_sleep_ticks`).
 
 ## SPSC
 
-TBD
+A queue with exactly one producer and one consumer.
+See `usr/include/sys/spsc.h` (`SPSC_DEFINE`).
 
 ## stack frame
 
-TBD
+The saved register and local-data area associated with one task or function context.
+See `kernel/include/arch.h` (`arch_stack_init`).
+
+## stack guard
+
+A check that detects when a task stack overwrites its protected boundary.
+See `kernel/include/arch.h` (`arch_stack_guard_check`).
+
+## stack pointer
+
+The CPU value that identifies the current top of a task's saved stack.
+See `kernel/include/sched.h` (`task_t`).
 
 ## static allocation
 
-TBD
+Storage supplied by the caller instead of a runtime heap or dynamic task pool.
+See `kernel/include/sched.h` (`sched_task_create_static`).
 
 ## _Static_assert
 
-TBD
+A C compile-time check that stops compilation when a condition is false.
+See `kernel/include/config_defaults.h` (`MAX_TASKS`).
 
 ## submodule
 
-TBD
+A separate Git repository recorded inside another repository.
+See `.gitmodules`.
 
 ## SysTick
 
-TBD
+The ARMv7E-M timer that advances KokoOS ticks.
+See `kernel/include/arch.h` (`arch_init`).
+
+## task
+
+A schedulable unit of execution with its own state, stack, and priority.
+See `kernel/include/sched.h` (`task_t`).
+
+## task slot
+
+A fixed table entry that identifies one task or an unused task position.
+See `kernel/include/sched.h` (`TASK_NONE`).
 
 ## TCB
 
-TBD
+A task control block that stores a task's stack pointer, state, priority, and links.
+See `kernel/include/sched.h` (`task_t`).
+
+## tick
+
+One unit of KokoOS time at the configured `TICK_HZ` rate.
+See `kernel/include/config_defaults.h` (`TICK_HZ`).
+
+## typed channel
+
+A fixed-size message queue whose elements have a compile-time type.
+See `usr/include/sys/ipc.h` (`MSG_CHANNEL_DEFINE`).
+
+## UART
+
+A serial hardware interface used by the KokoOS console.
+See `drivers/tty.c`.
+
+## ucontext_t
+
+A POSIX structure that stores a host task's machine context.
+See `kernel/arch/host/arch.c`.
+
+## wait queue
+
+A FIFO list of tasks blocked until a synchronization event wakes them.
+See `kernel/include/sched.h` (`sched_wait_enqueue`).
 
 ## zero-heap
 
-TBD
+A design that uses fixed or caller-owned storage instead of heap allocation.
+See `kernel/include/sched.h` (`TASK_DEFINE`).
