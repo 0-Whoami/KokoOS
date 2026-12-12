@@ -1,160 +1,173 @@
 # Chapter 1: Getting Started
 
-This chapter takes you from a fresh clone to running the kernel test suite, booting KokoOS on your Linux host, overriding compile-time configuration, creating your first application, and cross-compiling for ARMv7E-M.
+KokoOS is a small real-time operating system ([RTOS](../glossary.md#rtos))
+that can run on Linux or an [ARMv7E-M](../glossary.md#armv7e-m) board.
+Start with the [host target](../glossary.md#host-target). It lets you test the
+[kernel](../glossary.md#kernel) and run a full OS image before you need
+cross-compiling tools.
 
----
+## Mental Model
 
-## 1. Prerequisites
+A build turns source files into libraries and one executable. The
+[compile-time](../glossary.md#compile-time) settings come from a board
+file. The host board is Linux. The ARM board is `armv7em_qemu`.
 
-| Target | Required Tools | Optional Tools |
-|--------|---------------|----------------|
-| **Linux Host (`TARGET=host`)** | `make` (GNU Make), `gcc`, `binutils` (`ar`, `objcopy`, `ld`) | `g++` (for C++ apps), `python3` (for `stack-usage`, `web`, or apps using `build.py`) |
-| **ARMv7E-M (`ARCH=arm`)** | `make`, `arm-none-eabi-gcc`, `arm-none-eabi-ar`, `arm-none-eabi-objcopy` | `arm-none-eabi-g++` (for C++ apps) |
+The root `Makefile` creates `build/host/` or `build/armv7em_qemu/`.
+It links the kernel, OS, `init/main.c`, and selected
+[applications](../glossary.md#app).
 
-> [!NOTE]
-> KokoOS has **no mandatory Python dependency**. The core build, `config.h` generation, and `compile_commands.json` generation run purely in GNU Make.
+## Prerequisites
 
----
+Install these tools before building.
 
-## 2. Clone the Repository
+| Target | Required tools |
+|---|---|
+| Linux host, `TARGET=host` | GNU Make, `gcc`, `ar`, `ld`, and `objcopy` |
+| [ARMv7E-M](../glossary.md#armv7e-m), `ARCH=arm` | GNU Make and the `arm-none-eabi-*` GCC tools |
 
-`kernel/` is an independent Git submodule (`KokoOS_kernel`). Clone with `--recursive` so the kernel sources are checked out alongside the OS:
+The ARM target needs `arm-none-eabi-gcc`, `arm-none-eabi-ar`,
+`arm-none-eabi-objcopy`, and the ARM
+[linker script](../glossary.md#linker-script) in
+`boards/armv7em_qemu/memory.ld`.
+
+Python is optional. It is used by helpers such as stack analysis and
+the web build. It is not required for the core build.
+
+## Walkthrough
+
+### 1. Get the sources
+
+Clone with submodules:
 
 ```sh
 git clone --recursive https://github.com/0-Whoami/KokoOS.git
 cd KokoOS
 ```
 
-If you already cloned without `--recursive`, initialize the submodule:
+If the clone already exists, run:
 
 ```sh
 git submodule update --init --recursive
 ```
 
----
+The `kernel/` directory is a
+[submodule](../glossary.md#submodule).
 
-## 3. Run Standalone Kernel Tests
+### 2. Run the kernel test
 
-Before booting the full OS, verify the kernel (`kernel/`) in isolation. The kernel has zero dependencies on `fs/`, `drivers/`, `init/`, or `apps/`:
+Run the standalone kernel test on the Linux host:
 
 ```sh
 make test
 ```
 
-**What happens under the hood:**
-1. `Makefile` generates `build/host/config_include/config.h` from `boards/host/config.mk`.
-2. It compiles `kernel/arch/host/arch.c`, `kernel/src/sched.c`, and `kernel/src/pthread.c` into `build/host/libkernel.a`.
-3. It compiles `kernel/tests/test_kernel.c`, links `build/host/test_kernel`, and runs it.
+This target writes `build/host/test_kernel`, runs it, and prints
+`ALL KERNEL TESTS PASSED` when it succeeds. `make test` is only defined
+for the host.
 
-**Expected output:**
+### 3. Run the host OS
 
-```text
-  TEST build/host/test_kernel
-ALL KERNEL TESTS PASSED
+Build the base OS and run it:
+
+```sh
+make run
 ```
 
----
-
-## 4. Boot KokoOS on Linux Host
-
-Now build and run the OS image (`libkernel.a` + `libos.a` + `init/main.c` + apps).
-
-By default, `Makefile` excludes `apps/template/` so you don't accidentally ship sample code in a real firmware image. Build your own app with `APPS=<name>` (or build the base OS with `make run`):
+The executable is `build/host/os`. The build does not select
+`apps/template/` unless `WITH_TEMPLATE=1` or `APPS` names an app that
+exists. Select one or more application directories with `APPS`:
 
 ```sh
 make run APPS=myapp
 ```
 
-And inspect static `.text` / `.data` / `.bss` sizes at any time with:
+Inspect the size of the kernel and OS libraries and, if present, the
+final image:
 
 ```sh
 make size
 ```
 
-> [!NOTE]
-> `APP_DEFINE(...)` and `ENTRY_DEFINE(...)` use positional arguments and emit per-entry static TCBs/stacks into `.bss.app_tcbs` and `.bss.app_stacks`, while lifecycle hooks (`APP_ON_INIT`, `APP_ON_EXIT`, `ENTRY_ON_EXIT`, `APP_ON_EVENT`, `APP_ON_SLEEP`, `APP_ON_WAKE`) live in separate `.app_*` sections.
+### 4. Create an application
 
----
-
-## 5. Override Compile-Time Configuration
-
-Every key in `boards/host/config.mk` can be overridden on the `make` command line without editing any file:
+Create an in-tree app from the template:
 
 ```sh
-make run MAX_TASKS=16 MAX_DYNAMIC_TASKS=0 SCHED_ROUND_ROBIN=0 ENABLE_SLEEP_HOOKS=0
+make new-app NAME=myapp
+make run APPS=myapp
 ```
 
-> [!NOTE]
-> `APP_ON_INIT()`, `APP_ON_EXIT()`, `ENTRY_ON_EXIT()`, `APP_ON_EVENT()`, `APP_ON_SLEEP()`, and `APP_ON_WAKE()` compile to uncalled `static inline` sinks (`APP_HOOK_NOOP_*`) when `ENABLE_APP_HOOKS=0`, `ENABLE_EVENTS=0`, or `ENABLE_SLEEP_HOOKS=0`—no `#if` guards are needed around either the hook functions or macro invocations, and unused hook functions are stripped cleanly by the compiler.
+This creates `apps/myapp/Makefile` and
+`apps/myapp/src/main.c`. The generated source contains one
+[one-shot](../glossary.md#one-shot) application entry.
 
----
+You can also copy the complete template for standalone host work:
 
-## 6. Create Your First App
+```sh
+make sync-sdk
+cp -r apps/template ../myapp
+cd ../myapp
+make run
+```
 
-### Option A: In-Tree App (Linked into the OS Image)
+`make sync-sdk` copies live headers and the generated `config.h` into
+`apps/template/sdk/include`. The standalone [SDK](../glossary.md#sdk) template defaults
+`STANDALONE=1`.
 
-1. Create an app directory (e.g. `apps/myapp/` with a `Makefile` modeled on `apps/template/Makefile`):
-   ```sh
-   mkdir -p apps/myapp/src
-   cp apps/template/Makefile apps/myapp/Makefile
-   ```
-2. Write `apps/myapp/src/main.c` using `APP_DEFINE(name_str, fn, roles_val, prio_val, stack_bytes)`:
-   ```c
-   #include <stdio.h>
-   #include <sys/app.h>
+### 5. Change compile-time settings
 
-   static int myapp_main(int argc, char **argv)
-   {
-       (void)argc;
-       (void)argv;
-       printf("Hello from myapp!\n");
-       return 0;
-   }
+Pass a setting with a
+[command-line override](../glossary.md#command-line-override):
 
-   APP_DEFINE("myapp", myapp_main, APP_ROLE_ONESHOT, 8, DEFAULT_STACK_SIZE);
-   ```
-3. Build and run only your app:
-   ```sh
-   make run APPS=myapp
-   ```
-   (When you run `make run` without `APPS=...`, `Makefile` automatically builds every directory in `apps/` that contains a `Makefile`, `build.sh`, or `build.py`, excluding `template/` unless `WITH_TEMPLATE=1`.)
+```sh
+make run MAX_TASKS=16 MAX_DYNAMIC_TASKS=0 SCHED_ROUND_ROBIN=0
+```
 
-### Option B: Standalone App (Out-of-Tree Repository)
+The setting also applies to the generated `build/<target>/config_include/config.h`.
+It does not change `boards/*/config.mk`.
 
-You can develop an app in its own Git repository without keeping the full OS tree around:
+### 6. Cross-compile for ARM
 
-1. From the KokoOS root, refresh `apps/template/sdk/include/` with the current kernel, OS, and `config.h` headers:
-   ```sh
-   make sync-sdk
-   ```
-2. Copy `apps/template/` to a location outside KokoOS.
-3. Inside that standalone directory, `STANDALONE` defaults to `1`, which compiles `sdk/standalone.c` (with optional `sdk/standalone.ld` for linker-section discovery) alongside your `src/` files:
-   ```sh
-   make run
-   ```
-
----
-
-## 7. Cross-Compile for ARMv7E-M
-
-To cross-compile for the `armv7em_qemu` board (Cortex-M4F, hard-float):
+Build the ARMv7E-M image:
 
 ```sh
 make ARCH=arm
 ```
 
-This produces:
-- `build/armv7em_qemu/os.elf` — ELF image with debug symbols
-- `build/armv7em_qemu/os.bin` — Raw flash binary via `arm-none-eabi-objcopy -O binary`
+This creates `build/armv7em_qemu/os.elf`. The Makefile then uses
+`arm-none-eabi-objcopy -O binary` to create
+`build/armv7em_qemu/os.bin`.
 
----
+Run `make run` or `make test` only on the host. They stop with an error
+for ARM builds.
+
+## Exact Specification
+
+<details>
+<summary>Verified build and configuration behavior</summary>
+
+| Item | Verified behavior |
+|---|---|
+| Host target | `TARGET=host`, `CPU_ARCH=host`, and `OUT_BIN=build/host/os` |
+| ARM target | `ARCH=arm` maps to `TARGET=armv7em_qemu` and `CPU_ARCH=arm/armv7em` |
+| Application discovery | Directories in `apps/` are built when they contain `Makefile`, `build.sh`, or `build.py` |
+| Template exclusion | `WITH_TEMPLATE=0` excludes `template` unless `APPS=template` or `WITH_TEMPLATE=1` |
+| Configuration keys | [`CONFIG_KEYS`](../glossary.md#config_keys) is emitted into generated `config.h` |
+| SDK sync | `make sync-sdk` requires the host target |
+
+Verified symbols and targets are in `Makefile`,
+`boards/host/config.mk`, and `boards/armv7em_qemu/config.mk`.
+
+</details>
 
 ## Troubleshooting
 
-- **`kernel/src/sched.c: No such file or directory`**: The `kernel/` submodule is not initialized. Run `git submodule update --init --recursive`.
-- **`make run` fails with `"make run is only supported on host target"`**: `make run` executes the native Linux binary (`build/host/os`). For ARM, use `make ARCH=arm` and flash or run `build/armv7em_qemu/os.elf` in your emulator/debugger.
-- **`SKIP apps/<name> (no compile script)`**: The directory `apps/<name>/` has no `Makefile`, `build.sh`, or `build.py` (for example, `apps/wisp/`). Add a `Makefile` or filter with `APPS=<your_app>`.
+- If `kernel/` is empty, initialize submodules.
+- If `make run` says it is only supported on host, build or run the
+  ARM image instead of calling the host runner.
+- If an app is skipped, add `Makefile`, `build.sh`, or `build.py` in
+  that app directory.
+- If a standalone SDK header is stale, run `make sync-sdk`, then
+  `make check-sdk`.
 
----
-
-**Next Chapter:** [Chapter 2: Architecture & Boot Flow](../internals/Architecture.md)
+**Next chapter:** [Chapter 2: Architecture and Boot Flow](../internals/Architecture.md)
