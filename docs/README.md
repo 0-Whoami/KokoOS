@@ -67,6 +67,8 @@ These tracked source paths are covered by the chapters above.
 - `apps/template/sdk/include/sys/ipc.h`
 - `apps/template/sdk/include/sys/spsc.h`
 - `apps/template/sdk/include/unistd.h`
+- `apps/template/sdk/standalone.c`
+- `apps/template/sdk/standalone.ld`
 
 ### Build and porting — [Build System](./reference/Build-and-Config.md) and [Porting](./internals/Porting-and-Hardware-Accel.md)
 
@@ -78,5 +80,6 @@ These tracked source paths are covered by the chapters above.
 ### C library — [OS API Reference](./reference/OS-API-Reference.md)
 
 - `usr/include/stdio.h`
+- `usr/include/fcntl.h`
 - `usr/include/stdlib.h`
 - `usr/include/string.h`
