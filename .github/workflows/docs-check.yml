@@ -1,0 +1,20 @@
+name: Documentation checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Check documentation coverage and links
+        run: python3 scripts/check_docs.py --base "${{ github.event.pull_request.base.sha }}"
