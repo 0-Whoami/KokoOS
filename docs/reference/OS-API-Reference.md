@@ -1,81 +1,165 @@
 # Chapter 5: OS API & Driver Reference
 
-KokoOS exposes a minimal, deterministic Unix/POSIX surface across `usr/include/` and `kernel/include/`, backed by static tables, compile-time IPC headers, and zero heap allocation.
+KokoOS programs can read and write files, work with text, run tasks, and send
+messages. This chapter shows the small set of functions they use.
 
----
+## Quick find
 
-## 1. POSIX / Unix File I/O, `ioctl` & Time (`fs/file.c`, `usr/include/sys/ioctl.h`)
+| Need | Go to |
+|---|---|
+| Open or use `/dev/` [devices](../glossary.md#device) | [File and I/O APIs](#file-and-io-apis) |
+| Encode an [`ioctl`](../glossary.md#ioctl) command | [`ioctl` encoding](#ioctl-encoding) |
+| Format text or convert strings | [Freestanding](../glossary.md#freestanding) library |
+| Use threads, [mutexes](../glossary.md#mutex), or events | [Thread and synchronization APIs](#thread-and-synchronization-apis) |
+| Define a [device driver](../glossary.md#device-driver) [callback](../glossary.md#driver-callback) | [Device drivers](#device-drivers) |
+| Create a typed ring | [SPSC](../glossary.md#spsc) rings |
+| Wait with [event flags](../glossary.md#event-flags) | [Event flags](#event-flags) |
+| Send typed messages | [Typed channels](../glossary.md#typed-channel) |
 
-- **Standard mode (`MAX_FILES > 0`)**: File descriptors `0` (`STDIN_FILENO`), `1` (`STDOUT_FILENO`), and `2` (`STDERR_FILENO`) are pre-bound at boot by `fs_init()` (`INIT_FS`) to `/dev/tty0`. Calls to `open()` allocate slots `3 .. MAX_FILES - 1` and require a `"/dev/"` path prefix. When `ENABLE_FD_ACCESS_CHECK=0` (default), `fd_devs[MAX_FILES]` stores device pointers only; when `ENABLE_FD_ACCESS_CHECK=1`, `fd_table[MAX_FILES]` stores open flags and `sys_read()`/`sys_write()` reject mismatched `O_RDONLY`/`O_WRONLY` descriptors with `EBADF`.
-- **Zero-RAM mode (`MAX_FILES == 0`)**: Descriptor tables and `fs_init()` are omitted (`0` bytes `.bss`). `fd` `0..2` resolve directly to a cached `tty0` device pointer (looked up once via `device_find("tty0")`), `sys_open()` fails with `errno = ENOMEM`, and any other `fd` fails with `errno = EINVAL`.
+## Mental model
 
-| Header        | Function                | Signature                                             | Return Value & `errno`                                                                    |
-| ------------- | ----------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `fcntl.h`     | `open` (`sys_open`)     | `int open(const char *path, int flags)`               | Returns `fd >= 3` on success; `-1` on error (`ENOENT`, `ENOMEM`, or driver `-rc`).        |
-| `unistd.h`    | `read` (`sys_read`)     | `long read(int fd, void *buf, size_t count)`          | Returns bytes read `>= 0`; `-1` on error (`EINVAL`, `EBADF`, `ENOSYS`, or driver `-n`).   |
-| `unistd.h`    | `write` (`sys_write`)   | `long write(int fd, const void *buf, size_t count)`   | Returns bytes written `>= 0`; `-1` on error (`EINVAL`, `EBADF`, `ENOSYS`, or driver `-n`). |
-| `unistd.h`    | `close` (`sys_close`)   | `int close(int fd)`                                   | Returns `0` on success; `-1` (`EINVAL`) if `fd` is invalid/unused.                        |
-| `sys/ioctl.h` | `ioctl` (`sys_ioctl`)   | `int ioctl(int fd, unsigned long request, void *arg)` | Returns driver `rc >= 0` on success; `-1` on error (`EINVAL`, `ENOSYS`, or driver `-rc`). |
-| `unistd.h`    | `sleep` (`sys_sleep`)   | `unsigned int sleep(unsigned int seconds)`            | Sleeps `seconds * TICK_HZ` ticks (clamped to `UINT32_MAX`); returns `0`.                  |
-| `unistd.h`    | `usleep` (`sys_usleep`) | `int usleep(uint32_t usec)`                           | Splits seconds and remainder microseconds to convert `usec` to ticks without 64-bit division or overflow (minimum `1` tick if `usec > 0`); returns `0`. |
+The public API is split across `usr/include/` headers and a small
+[freestanding](../glossary.md#freestanding) C library. Standard I/O
+uses numeric [file descriptors](../glossary.md#file-descriptor).
+Drivers return bytes or negative [errno](../glossary.md#errno) values. Header-only ring and event
+code adds fixed storage for inter-[task](../glossary.md#task) communication.
 
-**Flags (`fcntl.h`)**: `O_RDONLY` (`0x0000`), `O_WRONLY` (`0x0001`), `O_RDWR` (`0x0002`), `O_NONBLOCK` (`0x0800`).
+## Walkthrough
 
-### `ioctl` Command Encoding (`usr/include/sys/ioctl.h`)
+### File and I/O APIs
 
-32-bit `ioctl` commands encode direction (`[31:30]`), argument size (`[29:16]`), driver group (`[15:8]`), and command number (`[7:0]`):
+`open()` names a registered device under `/dev/`. The device name is the text
+after `/dev/`; for example, `/dev/tty0` finds the device named `tty0`.
+Descriptors `0`, `1`, and `2` are reserved for standard input, output, and
+error. `MAX_FILES` controls whether a descriptor table exists.
 
-- **Directions**: `IOCTL_DIR_NONE` (`0u`), `IOCTL_DIR_WRITE` (`1u`), `IOCTL_DIR_READ` (`2u`), `IOCTL_DIR_RW` (`3u`).
-- **Builders**: `IOCTL_CMD_SIZE(dir, group, num, size)`, `IOCTL_CMD(dir, group, num)`, `IOCTL_IO(group, num)`, `IOCTL_IOW(group, num, type)`, `IOCTL_IOR(group, num, type)`, `IOCTL_IOWR(group, num, type)`.
-- **Decoders**: `IOCTL_DIR(cmd)`, `IOCTL_SIZE(cmd)`, `IOCTL_GROUP(cmd)`, `IOCTL_NUM(cmd)`.
-- **Call helper**: `ioctl_call(fd, cmd, arg)` forwards directly to `sys_ioctl((fd), (unsigned long)(cmd), (arg))`.
+| Header | API | Verified signature |
+|---|---|---|
+| `fcntl.h` | `open` / `sys_open` | `int open(const char *path, int flags)` |
+| `unistd.h` | `read` / `sys_read` | `long read(int fd, void *buf, size_t count)` |
+| `unistd.h` | `write` / `sys_write` | `long write(int fd, const void *buf, size_t count)` |
+| `unistd.h` | `close` / `sys_close` | `int close(int fd)` |
+| `sys/ioctl.h` | `ioctl` / `sys_ioctl` | `int ioctl(int fd, unsigned long request, void *arg)` |
+| `unistd.h` | `sleep` / `sys_sleep` | `unsigned int sleep(unsigned int seconds)` |
+| `unistd.h` | `usleep` / `sys_usleep` | `int usleep(uint32_t usec)` |
 
-> [!NOTE]
-> On `TARGET_HOST=1`, `open`/`read`/`write`/`close`/`ioctl`/`sleep`/`usleep` are `static inline` wrappers in `usr/include/` forwarding to `sys_*` so they do not collide with glibc symbols during host linking. On `!TARGET_HOST`, `fs/file.c` also exports strong symbol aliases.
+These signatures and declarations are verified in `usr/include/fcntl.h`,
+`usr/include/unistd.h`, and `usr/include/sys/ioctl.h`.
 
----
+<details>
+<summary>File descriptor and I/O behavior</summary>
 
-## 2. Minimal Freestanding `libc` (`lib/libc/`)
+| API | Verified behavior |
+|---|---|
+| `open` | Requires a `/dev/` path and a registered device. On error, return `-1` with `errno` set. |
+| `read` | Dispatches to a device `read` callback. Return bytes read or `-1` with `errno` set. |
+| `write` | Dispatches to a device `write` callback. Return bytes written or `-1` with `errno` set. |
+| `close` | Returns `0` on success or `-1` with `EINVAL` for an invalid or unopened descriptor. |
+| `sleep` | Converts whole seconds to [ticks](../glossary.md#tick), saturating when needed. |
+| `usleep` | Splits seconds and remainder to avoid overflow and 64-bit division. A positive short duration becomes at least one tick. |
 
-Zero-heap implementations mapped via macros in `usr/include/`:
+The exact descriptor-table implementation and `fs/file.c` behavior are outside
+the sources permitted for this unit. **Needs verification**.
 
-| Header     | Functions                                                                        | Notes                                                                                                                                                                                 |
-| ---------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `stdio.h`  | `printf`, `snprintf`, `vsnprintf`, `puts`                                        | Mapped to `os_*`. Supports `%c`, `%s`, `%d`, `%i`, `%u`, `%x`, `%X`, `%p`, width, and `0`-padding. When `ENABLE_PRINTF_64=1`, enables 64-bit formatting and `l`/`ll` length modifiers; when `0`, restricts integers to 32-bit (`FMT_TMP_SIZE=11` vs `21`) and still consumes single `l` modifiers. `os_printf()` streams via `PRINTF_BUF_SIZE` stack chunks (no truncation); `os_puts()` writes directly to `STDOUT_FILENO`. |
-| `string.h` | `memcpy`, `memset`, `memmove`, `memcmp`, `strlen`, `strcmp`, `strncmp`, `strchr` | Mapped to `os_*`. `memcpy`/`memset`/`memmove`/`memcmp` use machine-word (`uintptr_t`) loops (`uword_t` on unaligned-capable targets). |
-| `stdlib.h` | `strtol`                                                                         | Mapped to `os_strtol(str, endptr, base)`.                                                                                                                                             |
+</details>
 
----
+Open flags are `O_RDONLY` (`0x0000`), `O_WRONLY` (`0x0001`),
+`O_RDWR` (`0x0002`), and `O_NONBLOCK` (`0x0800`) in `usr/include/fcntl.h`.
 
-## 3. POSIX Threads, Sync & Per-Task `errno` (`kernel/include/pthread.h`, `errno.h`)
+#### `ioctl` encoding
 
-`pthread_t` is a `uint16_t` slot ID into `task_slots[MAX_TASKS]` (`1..MAX_TASKS-1` for user tasks). All `pthread_*` functions return `0` on success or a **positive** `errno` code (`EINVAL`, `EBUSY`, `EPERM`, `EAGAIN`, `ENOSYS`).
+The 32-bit command layout places transfer direction in bits `[31:30]`,
+payload size in `[29:16]`, driver group in `[15:8]`, and command number in
+`[7:0]`. Payload size is limited to `16383` bytes. Group and command numbers
+are limited to `255`.
 
-### Threads & Attributes
+<details>
+<summary>Encoding macros and decoders</summary>
 
-- **Lifecycle**: `pthread_create` (uses `dyn_tasks[MAX_DYNAMIC_TASKS]`; returns `EAGAIN` if `MAX_DYNAMIC_TASKS == 0`), `pthread_exit`, `pthread_join` (returns `ENOSYS` if `ENABLE_TASK_JOIN=0`), `pthread_detach`, `pthread_self`, `pthread_yield`.
-- **Attributes**:
-  - `pthread_attr_init(&attr)` / `pthread_attr_destroy(&attr)`
-  - `pthread_attr_setstack(&attr, addr, size)` / `pthread_attr_setstacksize(&attr, size)`
-  - `pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_JOINABLE | PTHREAD_CREATE_DETACHED)`
-  - `pthread_attr_setpriority(&attr, priority)` — `0` is highest; `MAX_PRIORITIES - 1` is reserved for idle.
+| API | Verified purpose |
+|---|---|
+| `IOCTL_DIR_NONE`, `WRITE`, `READ`, `RW` | Direction codes `0`, `1`, `2`, and `3`. |
+| `IOCTL_CMD_SIZE` | Encodes direction, size, group, and command. |
+| `IOCTL_CMD` | Encodes a command with size `0`. |
+| `IOCTL_IO` | Encodes a no-payload, no-transfer command. |
+| `IOCTL_IOW`, `IOCTL_IOR`, `IOCTL_IOWR` | Encodes write, read, or read/write payload size as `sizeof(type)`. |
+| `IOCTL_DIR`, `IOCTL_SIZE`, `IOCTL_GROUP`, `IOCTL_NUM` | Decodes one command field. |
+| `ioctl_call(fd, cmd, arg)` | Calls `sys_ioctl()` with an unsigned-long command. |
 
-### Mutexes & Condition Variables
+</details>
 
-- **Mutexes (`sizeof(pthread_mutex_t) == 5`)**: `pthread_mutex_init`, `pthread_mutex_destroy`, `pthread_mutex_lock`, `pthread_mutex_trylock`, `pthread_mutex_unlock` (or static `PTHREAD_MUTEX_INITIALIZER`). When `MUTEX_PRIORITY_INHERIT=1`, holding a mutex temporarily boosts the owner's priority to match the highest-priority waiter.
-- **Condition Variables (`sizeof(pthread_cond_t) == 2`, gated by `ENABLE_CONDVAR=1`)**: `pthread_cond_init`, `pthread_cond_destroy`, `pthread_cond_wait`, `pthread_cond_signal`, `pthread_cond_broadcast` (or static `PTHREAD_COND_INITIALIZER`).
+The return is a non-negative driver result on success or `-1` with `errno` on
+error. The declarations are verified in `usr/include/sys/ioctl.h`.
 
-### Per-Task `errno` (`kernel/include/errno.h`)
+### Freestanding library
 
-`errno` expands to `(*errno_location())`, pointing to `task_errno` inside the calling task's `task_t` when `ENABLE_TASK_ERRNO=1` (or a shared `boot_errno` before `sched_start()` / when `ENABLE_TASK_ERRNO=0`). Defined codes: `EPERM` (1), `ENOENT` (2), `EIO` (5), `EBADF` (9), `EAGAIN` (11), `ENOMEM` (12), `EACCES` (13), `EBUSY` (16), `EINVAL` (22), `ENOSYS` (38), `ETIMEDOUT` (110).
+The headers map familiar C names to minimal `os_*` implementations. These
+functions are suitable for a [zero-heap](../glossary.md#zero-heap)
+build; `strtol` does not set `ERANGE` or clamp overflow.
 
----
+<details>
+<summary>Formatted I/O functions</summary>
 
-## 4. Authoring a Static Device Driver (`usr/include/sys/device.h`)
+| API | Verified behavior |
+|---|---|
+| `os_vsnprintf` / `vsnprintf` | Formats to a bounded buffer. It always NUL-terminates a non-NULL buffer with positive size. |
+| `os_snprintf` / `snprintf` | Formats with a supplied destination and size. |
+| `os_printf` / `printf` | Streams to `STDOUT_FILENO` in `PRINTF_BUF_SIZE` stack chunks. |
+| `os_puts` / `puts` | Writes a string and newline to `STDOUT_FILENO`. |
 
-Drivers register a `device_t` in the `.devices` ELF section using `DEVICE_DEFINE(...)`, `DEVICE_DEFINE_WITH_OPS(...)`, or `DEVICE_DEFINE_SIMPLE(...)`.
+Supported conversions are `%c`, `%s`, `%d`, `%i`, `%u`, `%x`, `%X`, `%p`,
+and `%%`, with optional zero and decimal width. `NULL` strings render as
+`"(null)"`.
 
-### `file_ops_t` Contract
+</details>
+
+<details>
+<summary>String and numeric functions</summary>
+
+| Header | APIs | Verified return or behavior |
+|---|---|---|
+| `string.h` | `memcpy`, `memset`, `memmove`, `memcmp` | Original destination for copy/set/move; negative, zero, or positive for compare. |
+| `string.h` | `strlen`, `strcmp`, `strncmp`, `strchr` | Byte length or unsigned-byte comparison, plus matched pointer or `NULL`. |
+| `stdlib.h` | `strtol` / `os_strtol` | Converts an initial decimal, octal, or hex section. `endptr` is optional. |
+
+`memcpy` must not receive overlapping regions; `memmove` handles overlap.
+The implementations use machine-word loops where the target permits them.
+These details are verified in `lib/libc/*.c`.
+
+</details>
+
+When `ENABLE_PRINTF_64=1`, `%l` and `%ll` signed and unsigned conversions use
+64-bit types. When `0`, formatting uses 32-bit types and consumes a single
+`l`; the implementation scratch sizes are 21 and 11 bytes respectively.
+The gates are verified in `lib/libc/stdio.c` and
+`kernel/include/config_defaults.h` was read as a permitted fallback source.
+
+### Thread and synchronization APIs
+
+The public declarations include [POSIX](../glossary.md#posix)-style thread,
+attribute, mutex, and [condition-variable](../glossary.md#condition-variable)
+APIs in headers outside the sources permitted for this unit.
+Their return codes and implementation behavior are therefore
+**Needs verification**.
+
+Verified declarations under `usr/include/**` include a 32-bit event flag
+object and condvar-backed event wait group. Header static assertions also
+verify `pthread_mutex_t` and `pthread_cond_t` sizes in C++ wrappers:
+
+| Header | Verified size or gate |
+|---|---|
+| `usr/include/sys/event.h` | `event_flags_t` is 4 bytes. |
+| `usr/include/sys/event.h` | `event_wait_group_t` is 12 bytes when `ENABLE_CONDVAR=1`. |
+| `usr/include/sys/app.hpp` | `os::Mutex` is the size of `pthread_mutex_t`; the wrapper also asserts a 5-byte size in this build. |
+
+The exact `pthread_*` signatures, positive `errno` values, [task slot](../glossary.md#task-slot) range,
+and initialization behavior are **Needs verification**.
+
+## Exact specification
+
+### Device drivers
+
+`usr/include/sys/device.h` defines the public callback table:
 
 ```c
 typedef struct file_ops {
@@ -87,65 +171,93 @@ typedef struct file_ops {
 } file_ops_t;
 ```
 
-- Any unused callback may be `NULL` (`sys_read`/`sys_write`/`sys_ioctl` return `-1` with `errno = ENOSYS` if called).
-- **Return convention**: Return `>= 0` on success (e.g., byte count for `read`/`write`, `0` for `open`/`close`/`ioctl`), or **negative `-errno`** (e.g., `-EIO`, `-EINVAL`) on failure. `fs/file.c` automatically sets `errno = -rc` and returns `-1` to the caller.
+A callback should return `>= 0` on success. A failure should return negative
+`-errno`, for example `-EIO` or `-EINVAL`. `sys_close()` ignores the close
+callback's return value. A missing callback is `NULL`.
 
-### Registration Macros
+The callback table and return convention are verified in
+`usr/include/sys/device.h`.
+The system call conversion of negative callback values to `errno` is implemented
+outside the permitted sources, so that conversion is **Needs verification**.
 
-| Macro | Purpose |
-|-------|---------|
-| `DEVICE_DEFINE(...)` | Places a raw `device_t` designated initializer in `.devices`. |
-| `DEVICE_OPS(...)` | Designated initializer helper for `file_ops_t`; omitted handlers default to `NULL`. |
-| `DEVICE_DEFINE_WITH_OPS(dev_name, dev_ctx, ...)` | Defines both the `static const file_ops_t` table and `device_t` together in one call. |
-| `DEVICE_DEFINE_SIMPLE(dev_name, read_fn, write_fn)` | Defines a stateless read/write device (`ctx = NULL`, `open`/`close`/`ioctl = NULL`), as used by `drivers/tty.c` (`DEVICE_DEFINE_SIMPLE("tty0", tty_read, tty_write);`). |
+<details>
+<summary>Registration macros</summary>
 
-### Example (`DEVICE_DEFINE_WITH_OPS`)
+| Macro | Verified purpose |
+|---|---|
+| `DEVICE_DEFINE(...)` | Places a raw `device_t` initializer in `.devices`. |
+| `DEVICE_OPS(...)` | Supplies designated `file_ops_t` fields; omitted fields are `NULL`. |
+| `DEVICE_DEFINE_WITH_OPS(...)` | Defines an operations table and matching `device_t`. |
+| `DEVICE_DEFINE_SIMPLE(...)` | Defines a stateless read/write device with `open`, `close`, and `ioctl` set to `NULL`. |
+| `device_find(name)` | Finds an exact registered device name or returns `NULL`. |
+
+</details>
+
+The `tty0` example is verified in `drivers/tty.c`:
 
 ```c
-#include <errno.h>
-#include <sys/device.h>
-
-static long sensor_read(void *ctx, void *buf, size_t count)
-{
-    (void)ctx;
-    if (!buf || count == 0) {
-        return -EINVAL;
-    }
-    return 0;
-}
-
-DEVICE_DEFINE_WITH_OPS("sensor0", NULL, .read = sensor_read);
+DEVICE_DEFINE_SIMPLE("tty0", tty_read, tty_write);
 ```
 
----
+On bare-metal ARM, `tty_read()` returns `0` and `tty_write()` polls the PL011
+transmit register. On host builds, it forwards to Linux stdin and stdout
+through `SYS_read` and `SYS_write`. These paths are verified in
+`drivers/tty.c` and `drivers/tty_host.c`.
 
-## 5. Lock-Free SPSC Rings, Event Flags & IPC Channels
+### SPSC rings
 
-Three header-only modules under `usr/include/sys/` provide zero-heap, compile-time-sized inter-task communication:
+[SPSC](../glossary.md#spsc) means one producer and one consumer.
+The ring must have one producer and one consumer only. The typed API is:
 
-### `usr/include/sys/spsc.h` (Single-Producer Single-Consumer Rings)
+| API | Verified behavior |
+|---|---|
+| `SPSC_DEFINE(name, elem_type, cap_pow2)` | Defines a [compile-time](../glossary.md#compile-time) fixed ring. Capacity must be a power of two in `[2, 2^31]`. |
+| `SPSC_INIT`, `SPSC_CAPACITY(q)` | Zero initializer and compile-time capacity. |
+| `spsc_reset`, `spsc_count`, `spsc_empty`, `spsc_full` | Reset or inspect the ring. |
+| `spsc_push`, `spsc_pop` | Copy one element; return `0` or `-EAGAIN`. |
+| `spsc_write_slot`, `spsc_write_commit` | Acquire and publish a zero-copy producer slot. |
+| `spsc_read_slot`, `spsc_read_commit` | Acquire and release a zero-copy consumer slot. |
 
-- **Typed queue (`SPSC_DEFINE(name, elem_type, cap_pow2)`)**: Compile-time `_Static_assert` enforces `cap_pow2` is a power of 2 in `[2, 2^31]`. Automatically selects `uint16_t` indices (`4` B metadata) when `cap_pow2 <= 32768u`, else `uint32_t`.
-  - Init / state: `SPSC_INIT`, `SPSC_CAPACITY(q)`, `spsc_reset(q)`, `spsc_count(q)`, `spsc_empty(q)`, `spsc_full(q)`.
-  - Copy API: `spsc_push(q, val)` and `spsc_pop(q, out_ptr)` (return `0` on success or `-EAGAIN`).
-  - Zero-copy API: `spsc_write_slot(q)` / `spsc_write_commit(q)` and `spsc_read_slot(q)` / `spsc_read_commit(q)`.
-- **Byte stream (`spsc_ring_t`)**: `spsc_ring_init(r, buf, cap_pow2)` (`0` or `-EINVAL`), `spsc_ring_avail(r)`, `spsc_ring_free(r)`, `spsc_ring_write(r, data, len)`, `spsc_ring_read(r, out, len)`.
+The declarations and assertions are verified in `usr/include/sys/spsc.h`.
+The byte-ring API was not read completely during this unit.
+Its exact API is **Needs verification**.
 
-### `usr/include/sys/event.h` (Event Flags & Blocking Wait Groups)
+### Event flags
 
-- **Lock-free 4-byte `event_flags_t`** (`EVENT_FLAGS_INIT`):
-  - `event_flags_init(ev)`, `event_flags_set(ev, mask)`, `event_flags_clear(ev, mask)`, `event_flags_get(ev)`
-  - `event_flags_try_take_any(ev, mask)` / `event_flags_try_take_all(ev, mask)` (atomic CAS consume)
-  - `event_flags_wait_any(ev, mask)` / `event_flags_wait_all(ev, mask)` (polls with `pthread_yield()`)
-- **Blocking 12-byte `event_wait_group_t`** (`#if ENABLE_CONDVAR`, `EVENT_WAIT_GROUP_INIT`):
-  - Combines `uint32_t bits`, 5-byte `pthread_mutex_t`, and 2-byte `pthread_cond_t` (`12` bytes total).
-  - `event_wait_group_init/destroy/set/clear/get/wait_any/wait_all`.
+`event_flags_t` is a 32-bit atomic bitmask. `EVENT_FLAGS_INIT` provides a
+zeroed static initializer.
 
-### `usr/include/sys/ipc.h` (Typed Message Channels)
+<details>
+<summary>Event flag API</summary>
 
-- **Yield-based channel (`MSG_CHANNEL_DEFINE(name, msg_type, cap_pow2)`, `MSG_CHANNEL_INIT`)**: Combines `SPSC_DEFINE` + `event_flags_t` (`MSG_EVENT_DATA`, `MSG_EVENT_SPACE`).
-  - `MSG_CHANNEL_CAPACITY(ch)`, `msg_reset(ch)`, `msg_count(ch)`, `msg_empty(ch)`, `msg_full(ch)`
-  - Non-blocking: `msg_try_send(ch, msg)`, `msg_try_recv(ch, out_ptr)` (`0` or `-EAGAIN`)
-  - Zero-copy: `msg_begin_send(ch)`, `msg_end_send(ch)`, `msg_begin_recv(ch)`, `msg_end_recv(ch)`
-  - Blocking: `msg_send(ch, msg)`, `msg_recv(ch, out_ptr)`
-- **Condvar-backed channel (`#if ENABLE_CONDVAR`)**: `MSG_COND_CHANNEL_DEFINE(name, msg_type, cap_pow2)`, `MSG_COND_CHANNEL_INIT`, `msg_cond_init(ch)`, `msg_cond_destroy(ch)`, `msg_cond_try_send`, `msg_cond_try_recv`, `msg_cond_send`, `msg_cond_recv`.
+| API | Verified behavior |
+|---|---|
+| `event_flags_init`, `event_flags_set`, `event_flags_clear`, `event_flags_get` | Initialize or atomically change/get the bitmask. |
+| `event_flags_try_take_any`, `event_flags_try_take_all` | Consume matching flags; all mode requires every requested bit. |
+| `event_flags_wait_any`, `event_flags_wait_all` | Yield-based polling waits for one or all requested flags. |
+| `event_wait_group_*` | Condvar-backed blocking group, available only with `ENABLE_CONDVAR=1`. |
+
+</details>
+
+These declarations are verified in `usr/include/sys/event.h`.
+The wait API's [scheduler](../glossary.md#scheduler) implementation is outside the permitted sources
+and is **Needs verification**.
+
+### Typed message channels
+
+Typed channels combine an SPSC ring with event flags or a condition wait
+group. Capacity rules match `SPSC_DEFINE`.
+
+| API | Verified behavior |
+|---|---|
+| `MSG_CHANNEL_DEFINE`, `MSG_CHANNEL_INIT` | Defines a fixed yield-based channel. |
+| `msg_try_send`, `msg_try_recv` | Return `0` or `-EAGAIN`. |
+| `msg_begin_send`, `msg_end_send` | Zero-copy send steps. |
+| `msg_begin_recv`, `msg_end_recv` | Zero-copy receive steps. |
+| `msg_send`, `msg_recv` | Yield until a send or receive succeeds. |
+| `MSG_COND_CHANNEL_*`, `msg_cond_*` | Condvar-backed channel APIs, gated by `ENABLE_CONDVAR=1`. |
+
+The declarations are verified in `usr/include/sys/ipc.h`.
+
+**Previous:** [Chapter 4: Application Development](../guide/App-Development.md) |
+**Next:** [Chapter 6: Internals & Architecture](../internals/Architecture.md)
