@@ -97,7 +97,7 @@ make rtos-benchmark
 
 The table below is populated by the Actions workflow after a successful
 comparison on `main`; the same run is also published in the Actions summary
-and as an artifact. Values remain pending until the first successful run.
+and as an artifact.
 
 <!-- RTOS_BENCHMARK_RESULTS_START -->
 ### Latest RTOS comparison — QEMU MPS2-AN386
