@@ -1312,7 +1312,7 @@ int   os_strcmp(const char *a, const char *b) { return strcmp(a, b); }
 /** @brief Standalone wrapper around strncmp(). @param a First string. @param b Second string. @param n Maximum characters to compare. @return <0, 0, or >0 comparison result. */
 int   os_strncmp(const char *a, const char *b, size_t n) { return strncmp(a, b, n); }
 /** @brief Standalone wrapper around strchr(). @param s NUL-terminated string. @param c Character to locate. @return Pointer to first match, or NULL. */
-char *os_strchr(const char *s, int c) { return strchr(s, c); }
+char *os_strchr(const char *s, int c) { return __builtin_strchr(s, c); }
 
 /* --- App spawning & standalone __wrap_main lifecycle --- */
 

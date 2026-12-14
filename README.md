@@ -1,63 +1,114 @@
 # KokoOS
 
-**KokoOS** is a minimal, deterministic, Unix/Linux-style RTOS written in C (`-std=c2x` / C23) for near-bare-metal speed and footprint.
+![KokoOS mascot](web/assets/mascot_body.svg)
 
-## Highlights
+KokoOS is a small [RTOS](./docs/glossary.md#rtos) with fixed task storage,
+priority scheduling, device I/O, and POSIX-style thread interfaces.
 
-- **Zero-Unused-Overhead & Linker-Section Packing**: Target capabilities, static pool sizes (`MAX_DYNAMIC_TASKS=0`, `MAX_FILES=0`, `MAX_SPAWN_SLOTS=0`), kernel/libc tuning (`SCHED_RR_TICKS`, `PRINTF_BUF_SIZE`, `CRC32_FAST`, `ENABLE_FD_ACCESS_CHECK`, `ENABLE_TASK_JOIN`, `ENABLE_TASK_ERRNO`, `ENABLE_CONDVAR`, `ENABLE_PRINTF_64`, `ENABLE_STACK_GUARD`), hardware protection/interrupts (`HAS_MPU`, `KERNEL_IRQ_PRIO`), and hardware accelerators resolve at compile time via generated `config.h` constants (`#if`, `_Static_assert`). Apps emit per-entry TCBs/stacks into `.bss.app_tcbs`/`.bss.app_stacks` (or zero `.bss` via `SERVICE_DEFINE`) and opt-in hooks into `.app_init`/`.app_exit`/`.app_event`/`.app_sleep`/`.app_wake`, so unused features and pools emit zero code and zero RAM.
-- **Portable Pure-`Makefile` Cross-Compilation**: Building uses pure GNU Make (`rwildcard` with zero `find`/`grep`/`sh -c` dependency) across Linux, macOS, and Windows hosts, with shared `boards/common/toolchain.mk` supporting both GCC (`TOOLCHAIN=gcc`, `CROSS_COMPILE=...`) and Clang/LLVM (`TOOLCHAIN=clang`, `LLVM_TRIPLE=...`), plus `OPT_LEVEL` and `ENABLE_LTO=1`. Host Python is strictly optional (only invoked if a board provides `prepare.py` or an app uses `build.py`).
-- **Independent Kernel Submodule**: `kernel/` (`KokoOS_kernel`) has zero dependencies on the OS layer or apps and passes its own standalone test suite (`make test`). On ARMv7E-M, `arch_irq_lock()`, `arch_irq_unlock()`, `arch_yield()`, and `arch_tick_now()` compile `static inline` via `arch_inline.h` (`BASEPRI` = `KERNEL_IRQ_PRIO` for zero-latency high-priority ISRs), with an inline assembly `PendSV` context-switch fast-path when `!(HAS_MPU || ENABLE_STACK_GUARD)`.
-- **Unix/Linux Workflow & Lock-Free IPC**: Familiar directory layout (`init/`, `fs/`, `drivers/`, `lib/libc/`, `usr/include/`) with POSIX-style APIs (`pthread_create`, `open`, `read`, `write`, `close`, `ioctl`, `errno`, `sleep`, `usleep`), compile-time typed SPSC rings (`sys/spsc.h`), event flags/wait groups (`sys/event.h`), zero-copy IPC channels (`sys/ipc.h`), and zero-cost C++23 wrappers (`sys/app.hpp`).
-- **Multi-Entry, Multi-Role Apps**: Apps register entry points in `.apps` with `APP_DEFINE` / `ENTRY_DEFINE` / `SERVICE_DEFINE` and combinable roles (`APP_ROLE_DAEMON | APP_ROLE_SERVICE | APP_ROLE_COMMAND | APP_ROLE_ONESHOT | APP_ROLE_APP`) plus opt-in `APP_ON_*` hooks—with zero heap allocation.
-- **Independent App Development**: Clone `apps/template/` standalone with `sdk/include/` and `sdk/standalone.{c,ld}` to build with `make run`, or drop an app into `apps/` for automatic header syncing (`make sync-sdk`) and single-image linking.
+[Documentation](./docs/README.md) ·
+[Glossary](./docs/glossary.md) ·
+[Contributing](./AGENTS.md) ·
+[Website](./web/)
 
-## Quick Start (Linux Host — No Hardware Required)
+[![CI](https://github.com/0-Whoami/KokoOS/actions/workflows/ci.yml/badge.svg)](https://github.com/0-Whoami/KokoOS/actions/workflows/ci.yml)
+![Last commit](https://img.shields.io/github/last-commit/0-Whoami/KokoOS)
 
-```sh
-# Clone with the kernel submodule
-git clone --recursive https://github.com/0-Whoami/KokoOS.git
-cd KokoOS
+## What is KokoOS?
 
-# Run standalone kernel unit tests
-make test
+Small embedded systems need deterministic task execution and bounded memory,
+but a general-purpose operating system may add unnecessary runtime and
+storage costs.
 
-# Run kernel and OS/libc/IPC microbenchmarks (host)
-make bench
+KokoOS uses compile-time configuration and static or pooled storage for tasks,
+stacks, descriptors, and applications. The scheduler selects ready tasks by
+priority. The OS connects applications to named devices. The architecture
+backend supplies context switching, interrupt locking, timing, and idle
+behavior.
 
-# Build and run the OS (add APPS=<app> or WITH_TEMPLATE=1)
-make run
+The repository supports a Linux host target for tests and development and an
+ARMv7E-M target for QEMU. The host uses cooperative `ucontext_t` fibers; ARM
+uses exception frames and PendSV.
 
-# Inspect static text/data/bss sizes
-make size
+## Quick start
 
-# Cross-compile for ARMv7E-M (Cortex-M4)
-make ARCH=arm
+1. Clone with the kernel submodule:
 
-# Sync updated kernel + OS headers into apps/template/sdk/include
-make sync-sdk
+   ```sh
+   git clone --recursive https://github.com/0-Whoami/KokoOS.git
+   cd KokoOS
+   ```
 
-# Generate Doxygen HTML documentation (requires doxygen)
-make docs
-```
+2. Run the host kernel tests:
 
-## Repository Structure
+   ```sh
+   make test
+   ```
 
-| Path           | Purpose                                                                                                                                                   |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kernel/`      | Independent RTOS kernel submodule (`arch/`, `include/`, `src/`, `tests/`, `docs/`)                                                                        |
-| `init/`        | OS boot sequence (`os_boot`), `.init_1..3` runner, static app launcher & `.app_*` hook dispatch                                                           |
-| `fs/`          | Static `/dev` file descriptor table (`MAX_FILES`, or zero-RAM stdio-only at `0`) and Unix I/O dispatch (`sys_open`, `sys_read`, etc.)                     |
-| `drivers/`     | Hardware & host-simulated device drivers (`/dev/tty0`)                                                                                                    |
-| `lib/libc/`    | Minimal zero-heap freestanding C library (`string.c`, `stdio.c` with `ENABLE_PRINTF_64`, `stdlib.c`)                                                      |
-| `usr/include/` | Public Unix-style OS headers (`unistd.h`, `fcntl.h`, `sys/app.h`, `sys/app.hpp`, `sys/device.h`, `sys/ioctl.h`, `sys/spsc.h`, `sys/event.h`, `sys/ipc.h`) |
-| `boards/`      | Target board configurations (`host`, `armv7em_qemu`), `common/toolchain.mk`, and linker scripts                                                           |
-| `apps/`        | Application modules (`apps/template/`, etc.)                                                                                                              |
-| `Makefile`     | GNU Make build orchestrator, `config.h` generator, `size` report, `docs` generation, and SDK header sync                                                  |
-| `Doxyfile`     | Doxygen configuration (`build/docs/html/index.html`) for the C/C++/ASM codebase                                                                           |
-| `docs/`        | Full KokoOS documentation (`docs/guide/`, `docs/reference/`, `docs/internals/`)                                                                           |
-| `web/`         | KokoOS website & static docs submodule (`web/build.py`)                                                                                                   |
-| `AGENTS.md`    | Coding and mandatory documentation guidelines                                                                                                             |
+3. Build and run the host operating system:
 
-## Documentation
+   ```sh
+   make run
+   ```
 
-Start at the **[KokoOS Documentation](./docs/README.md)** or jump straight to **[Getting Started](./docs/guide/Getting-Started.md)**.
+The default target is `host`. For the ARMv7E-M image, use `make ARCH=arm`
+and `make qemu`.
+
+## Project map
+
+| Area | Sources | Documentation |
+|---|---|---|
+| Boot and applications | `init/`, `apps/` | [Getting started](./docs/guide/Getting-Started.md) |
+| System architecture | `kernel/`, `init/`, `boards/` | [Architecture and boot flow](./docs/internals/Architecture.md) |
+| Build and configuration | `Makefile`, `boards/` | [Build system and configuration](./docs/reference/Build-and-Config.md) |
+| Application APIs | `usr/include/sys/app.h`, `apps/` | [Application development](./docs/guide/App-Development.md) |
+| Devices and libc | `fs/`, `drivers/`, `lib/libc/` | [OS APIs and drivers](./docs/reference/OS-API-Reference.md) |
+| Porting and acceleration | `kernel/arch/`, `boards/` | [Porting and hardware acceleration](./docs/internals/Porting-and-Hardware-Accel.md) |
+| Source reading path | Repository-wide | [Codebase reading guide](./docs/guide/Reading-Guide.md) |
+
+## Requirements
+
+The host build requires GNU Make and a GCC toolchain. The ARM build requires
+the `arm-none-eabi-*` tools. `make qemu` also requires `qemu-system-arm`.
+Python 3 is used by selected analysis and documentation tools, not by the core
+build.
+
+The complete tool and target matrix is in
+[Getting started](./docs/guide/Getting-Started.md).
+
+## Performance comparison
+
+The [performance workflow](./.github/workflows/performance.yml) compares
+KokoOS's memory and IPC primitives with the host libc on the same GitHub Actions
+runner. It reports median nanoseconds per operation from 25 samples and uploads
+the full Markdown report as a workflow artifact.
+
+| Operation | KokoOS | Host libc | KokoOS / libc |
+|---|---:|---:|---:|
+| `os_memcpy_64B_aligned` | 3.00 ns/op | 1.91 ns/op | 1.57x |
+| `os_memset_64B_aligned` | 4.00 ns/op | 1.91 ns/op | 2.09x |
+| `os_memcmp_64B_aligned` | 6.00 ns/op | 2.00 ns/op | 3.00x |
+| `os_memmove_64B_overlap` | 5.00 ns/op | 6.67 ns/op | 0.75x |
+| `os_memcpy_512B_aligned` | 20.00 ns/op | 5.72 ns/op | 3.50x |
+| `os_memset_512B_aligned` | 18.00 ns/op | 7.15 ns/op | 2.52x |
+| `os_memcmp_512B_aligned` | 33.00 ns/op | 5.12 ns/op | 6.45x |
+| `os_memmove_512B_overlap` | 17.00 ns/op | 10.51 ns/op | 1.62x |
+| `os_memcpy_4096B_aligned` | 164.00 ns/op | 32.72 ns/op | 5.01x |
+| `os_memset_4096B_aligned` | 143.00 ns/op | 33.86 ns/op | 4.22x |
+| `os_memcmp_4096B_aligned` | 257.00 ns/op | 31.81 ns/op | 8.08x |
+| `os_memmove_4096B_overlap` | 174.00 ns/op | 37.87 ns/op | 4.59x |
+
+The values above are a representative local result, not a cross-machine
+guarantee. A ratio below `1.00x` means KokoOS was faster. Run
+`make bench-compare` locally or use the latest workflow run for the current
+runner result.
+
+## Contributing
+
+Read the [Codebase reading guide](./docs/guide/Reading-Guide.md), then follow
+the repository's [contribution instructions](./AGENTS.md). Documentation
+changes should follow the implementation and include source-verified behavior.
+
+## License
+
+The repository does not currently contain a license file. Licensing terms
+must be confirmed before redistribution or reuse.

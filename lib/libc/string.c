@@ -189,6 +189,15 @@ char *os_strchr(const char *s, int c)
 }
 
 #if !TARGET_HOST
+#undef memcpy
+#undef memset
+#undef memmove
+#undef memcmp
+#undef strlen
+#undef strcmp
+#undef strncmp
+#undef strchr
+
 /**
  * @brief Standard symbol alias for os_memcpy() (satisfies compiler-emitted calls).
  * @param dst Destination memory buffer.

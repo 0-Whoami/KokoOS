@@ -88,6 +88,7 @@ OS_LIB     := $(BUILD_DIR)/libos.a
 TEST_BIN     := $(BUILD_DIR)/test_kernel$(HOST_EXE_EXT)
 BENCH_BIN    := $(BUILD_DIR)/bench_kernel$(HOST_EXE_EXT)
 BENCH_OS_BIN := $(BUILD_DIR)/bench_os$(HOST_EXE_EXT)
+BENCH_PLATFORM_BIN := $(BUILD_DIR)/bench_platform$(HOST_EXE_EXT)
 
 # --- App discovery ---
 ALL_APP_DIRS := $(patsubst apps/%/,%,$(dir $(wildcard apps/*/)))
@@ -115,7 +116,7 @@ COMMA := ,
 TEMPLATE_C_SRCS   := $(call rwildcard,apps/template/src,*.c)
 TEMPLATE_CPP_SRCS := $(call rwildcard,apps/template/src,*.cpp)
 
-.PHONY: all test bench run qemu qemu-debug sync-sdk check-sdk new-app size stack-usage docs web clean FORCE
+.PHONY: all test bench bench-compare run qemu qemu-debug sync-sdk check-sdk new-app size stack-usage docs web clean FORCE
 
 all: $(OUT_BIN) compile_commands.json
 
@@ -230,6 +231,12 @@ ifneq ($(CPU_ARCH),host)
 endif
 	@$(call RUN_CMD,$(BENCH_BIN))
 	@$(call RUN_CMD,$(BENCH_OS_BIN))
+
+bench-compare: $(KERNEL_LIB) $(OS_LIB) $(CFG_INC_DIR)/config.h
+	@echo "  BENCH $(BENCH_PLATFORM_BIN)"
+	@$(CC) $(CFLAGS) -MMD -MP -c tools/bench_platform.c -o $(OBJ_DIR)/bench_platform.o
+	@$(CC) $(LDFLAGS) $(OBJ_DIR)/bench_platform.o -o $(BENCH_PLATFORM_BIN)
+	python3 tools/benchmark_compare.py
 
 run: all
 ifneq ($(CPU_ARCH),host)
