@@ -59,7 +59,7 @@ make run
 ```
 
 The executable is `build/host/os`. The default build includes the kernel,
-OS library, init code, and discovered applications except `apps/template`.
+OS library, init code, and discovered applications except `apps/example`.
 
 The host process does not create an isolated process for each KokoOS task.
 Tasks are cooperative fibers backed by `ucontext_t`. They share one address
@@ -70,10 +70,10 @@ space and are scheduled by the KokoOS kernel.
 Application directories are discovered under `apps/`. An app is included only
 if it contains `Makefile`, `build.sh`, or `build.py`.
 
-Include the template:
+Include the example app:
 
 ```sh
-make run WITH_TEMPLATE=1
+make run WITH_EXAMPLE=1
 ```
 
 Select one or more app directories explicitly:
@@ -82,8 +82,8 @@ Select one or more app directories explicitly:
 make run APPS=myapp
 ```
 
-`APPS` replaces automatic discovery. `WITH_TEMPLATE=1` includes every app
-directory, including the template.
+`APPS` replaces automatic discovery. `WITH_EXAMPLE=1` includes every app
+directory, including the example app.
 
 The root build links app archives with `--whole-archive`. This preserves
 linker sections containing app descriptors and hooks. The app's global
@@ -91,7 +91,7 @@ linker sections containing app descriptors and hooks. The app's global
 
 ## Create an application
 
-Create an app from the template:
+Create an app using the example app's build setup:
 
 ```sh
 make new-app NAME=myapp
@@ -122,30 +122,30 @@ APP_DEFINE("myapp", myapp_main,
 The macro emits a TCB, stack, and descriptor into linker sections. The entry
 does not need a global `main` symbol.
 
-## Build the standalone template
+## Build the standalone example app
 
-The template supports a host-only standalone mode:
+The example app supports a host-only standalone mode:
 
 ```sh
-make -C apps/template run
-make -C apps/template test
+make -C apps/example run
+make -C apps/example test
 ```
 
 The standalone runtime uses host `ucontext_t`, host allocation, and host
 system calls to execute the registered app. It is a compatibility runtime,
 not the KokoOS kernel.
 
-To copy the template and current SDK headers:
+To copy the example app and current SDK headers:
 
 ```sh
 make sync-sdk
-cp -r apps/template ../myapp
+cp -r apps/example ../myapp
 cd ../myapp
 make run
 ```
 
 `make sync-sdk` requires the host target and writes headers plus generated
-`config.h` into `apps/template/sdk/include/`.
+`config.h` into `apps/example/sdk/include/`.
 
 ## Override configuration
 
@@ -196,10 +196,9 @@ Useful build targets are:
 | Target | Output |
 |---|---|
 | `make size` | Section sizes for libraries, init, and linked image |
-| `make stack-usage` | Static stack and call-chain report |
 | `make check-sdk` | SDK header parity check |
 | `make docs` | Doxygen HTML |
-| `make bench` | Host kernel and OS benchmarks |
+| `make bench` | Host kernel benchmark |
 
 The build outputs are under `build/<target>/`. The root Makefile creates
 `compile_commands.json` for the selected configuration.

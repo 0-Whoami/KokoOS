@@ -20,7 +20,7 @@ SOURCE_ROOTS = (
     "lib",
     "usr/include",
     "boards",
-    "apps/template/sdk",
+    "apps/example/sdk",
 )
 SOURCE_SUFFIXES = {
     ".c",

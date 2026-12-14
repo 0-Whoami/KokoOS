@@ -75,32 +75,41 @@ build.
 The complete tool and target matrix is in
 [Getting started](./docs/guide/Getting-Started.md).
 
-## Performance comparison
+## Performance and footprint
 
-The [performance workflow](./.github/workflows/performance.yml) compares
-KokoOS's memory primitives with the host libc on the same GitHub Actions
-runner. It reports median nanoseconds per operation from 25 samples and uploads
-the full Markdown report as a workflow artifact.
+`make bench` measures KokoOS kernel components on the host. The
+[RTOS benchmark workflow](./.github/workflows/performance.yml) runs the
+example app's self-contained queue ping-pong and mutex benchmark under KokoOS,
+FreeRTOS, and Zephyr on Cortex-M4 QEMU MPS2-AN386. Benchmark code and tests
+live in [`apps/example/benchmark/`](./apps/example/benchmark/) and
+[`apps/example/tests/`](./apps/example/tests/). It reports ELF text/data/BSS,
+flash load, static SRAM, raw binary size, and cycle-count median/p95.
 
-| Operation | KokoOS | Host libc | KokoOS / libc |
-|---|---:|---:|---:|
-| `os_memcpy_64B_aligned` | 5.00 ns/op | 2.78 ns/op | 1.80x |
-| `os_memset_64B_aligned` | 4.00 ns/op | 2.47 ns/op | 1.62x |
-| `os_memcmp_64B_aligned` | 5.00 ns/op | 3.09 ns/op | 1.62x |
-| `os_memmove_64B_overlap` | 4.00 ns/op | 8.94 ns/op | 0.45x |
-| `os_memcpy_512B_aligned` | 24.00 ns/op | 6.48 ns/op | 3.70x |
-| `os_memset_512B_aligned` | 14.00 ns/op | 7.10 ns/op | 1.97x |
-| `os_memcmp_512B_aligned` | 35.00 ns/op | 6.75 ns/op | 5.19x |
-| `os_memmove_512B_overlap` | 22.00 ns/op | 14.04 ns/op | 1.57x |
-| `os_memcpy_4096B_aligned` | 165.00 ns/op | 41.13 ns/op | 4.01x |
-| `os_memset_4096B_aligned` | 88.00 ns/op | 41.67 ns/op | 2.11x |
-| `os_memcmp_4096B_aligned` | 229.00 ns/op | 43.36 ns/op | 5.28x |
-| `os_memmove_4096B_overlap` | 165.00 ns/op | 59.51 ns/op | 2.77x |
+Run the comparison locally with the ARM GCC toolchain, QEMU, `west`, a Zephyr
+workspace, and a FreeRTOS-Kernel checkout:
 
-The values above are from [GitHub Actions run 49216726980](https://github.com/0-Whoami/KokoOS/actions/runs/49216726980),
-not a cross-machine guarantee. A ratio below `1.00x` means KokoOS was faster. Run
-`make bench-compare` locally or use the latest workflow run for the current
-runner result.
+```sh
+FREERTOS_KERNEL_PATH=/path/to/FreeRTOS-Kernel \
+ZEPHYR_BASE=/path/to/zephyrproject/zephyr \
+make rtos-benchmark
+```
+
+The table below is populated by the Actions workflow after a successful
+comparison on `main`; the same run is also published in the Actions summary
+and as an artifact. Values remain pending until the first successful run.
+
+<!-- RTOS_BENCHMARK_RESULTS_START -->
+
+| RTOS | ELF text+rodata (B) | .data (B) | .bss (B) | Flash load (B) | Static SRAM (B) | Raw .bin (B) | Queue median / p95 (cycles) | Mutex median / p95 (cycles) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| KokoOS | pending | pending | pending | pending | pending | pending | pending | pending |
+| FreeRTOS | pending | pending | pending | pending | pending | pending | pending | pending |
+| Zephyr | pending | pending | pending | pending | pending | pending | pending | pending |
+
+<!-- RTOS_BENCHMARK_RESULTS_END -->
+
+QEMU cycle counts are emulator-specific, not physical hardware timing or
+power measurements. No host-libc timing is presented as an RTOS comparison.
 
 ## Contributing
 

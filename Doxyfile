@@ -23,9 +23,9 @@ INPUT                  = kernel \
                          drivers \
                          init \
                          boards \
-                         apps/template/src \
-                         apps/template/sdk/standalone.c \
-                         apps/template/tests
+                         apps/example/src \
+                         apps/example/sdk/standalone.c \
+                         apps/example/tests
 
 RECURSIVE              = YES
 FILE_PATTERNS          = *.c *.h *.hpp *.cpp *.S

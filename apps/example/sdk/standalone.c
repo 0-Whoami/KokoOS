@@ -1,5 +1,5 @@
 /**
- * @file apps/template/sdk/standalone.c
+ * @file apps/example/sdk/standalone.c
  * @brief Host standalone runtime providing ucontext threads, ABI-matched sync primitives, devices, and lifecycle runner.
  *
  * Provides ucontext-backed cooperative threads, 5-byte mutex / 2-byte condvar ABI,

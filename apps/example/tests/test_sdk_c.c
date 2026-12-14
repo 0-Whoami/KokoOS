@@ -1,5 +1,5 @@
 /**
- * @file apps/template/tests/test_sdk_c.c
+ * @file apps/example/tests/test_sdk_c.c
  * @brief Standalone C SDK integration tests covering SPSC, events, IPC, devices, ioctl, and app hooks.
  */
 

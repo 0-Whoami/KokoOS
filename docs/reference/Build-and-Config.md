@@ -43,8 +43,8 @@ The target is selected by `TARGET`. The default is `host`. `ARCH=arm` maps to
 | `TARGET` | `host` | Loads `boards/<target>/config.mk` |
 | `ARCH` | unset | `ARCH=arm` selects `armv7em_qemu` |
 | `TOOLCHAIN` | `gcc` | Selects GCC or Clang/LLVM tool definitions |
-| `WITH_TEMPLATE` | `0` | Includes `apps/template/` when set to 1 |
-| `APPS` | unset | Explicit app selection overrides `WITH_TEMPLATE` |
+| `WITH_EXAMPLE` | `0` | Includes `apps/example/` when set to 1 |
+| `APPS` | unset | Explicit app selection overrides `WITH_EXAMPLE` |
 | `OPT_LEVEL` | `-O2` host, `-Os` ARM | Optimization flags |
 | `ENABLE_LTO` | `0` | Enables link-time optimization |
 
@@ -75,12 +75,12 @@ linker script.
 | `make`, `make all` | Build kernel and OS archives, init, apps, output image, and compile commands |
 | `make run` | Build and run the host executable; rejected for ARM |
 | `make test` | Build and run kernel tests on host |
-| `make bench` | Build and run kernel and OS benchmarks on host |
+| `make bench` | Build and run the kernel benchmark on host |
 | `make qemu` | Build and boot the ARM image in QEMU |
 | `make qemu-debug` | Start QEMU with GDB on TCP port 1234 |
 | `make sync-sdk` | Replace standalone SDK headers from kernel and public headers |
 | `make check-sdk` | Reject stale or mismatched SDK headers |
-| `make new-app NAME=<name>` | Create an app directory from the template |
+| `make new-app NAME=<name>` | Create an app directory using the example app's build setup |
 | `make size` | Report section sizes for libraries, init, and linked image |
 | `make clean` | Remove build output and compile commands |
 
@@ -175,8 +175,8 @@ size output are required to determine the final image layout.
 
 ## Application discovery
 
-Application directories are discovered under `apps/*/`. `template` is
-excluded unless `WITH_TEMPLATE=1`. `APPS` replaces discovery with an explicit
+Application directories are discovered under `apps/*/`. `example` is
+excluded unless `WITH_EXAMPLE=1`. `APPS` replaces discovery with an explicit
 selection.
 
 An app is built only if it contains one of:
@@ -204,7 +204,7 @@ from defining the same symbol.
 ## SDK synchronization
 
 `make sync-sdk` is supported only for host builds. It replaces
-`apps/template/sdk/include/` with:
+`apps/example/sdk/include/` with:
 
 - `kernel/include/` headers;
 - `usr/include/` headers;
@@ -219,22 +219,7 @@ from defining the same symbol.
 The SDK is a copy, not a second source of truth. Update the real headers and
 run `make sync-sdk`.
 
-## Analysis and verification
-
-`make stack-usage` compiles C, C++, and app sources with `-fstack-usage` and
-`-fcallgraph-info=su`, then invokes `tools/stack_usage.py`.
-
-The analyzer parses `.su` and `.ci` files and reports:
-
-- static call-chain maximum;
-- padded recommended stack;
-- critical path;
-- unresolved indirect calls or recursion hazards;
-- ELF `.apps` stack checks when an ELF is supplied.
-
-The host target uses glibc and `ucontext_t`; these can use more stack than
-bare-metal static analysis predicts. The Makefile target does not enable
-`--check` or `--strict`.
+## Documentation
 
 `make docs` runs Doxygen and writes `build/docs/html/index.html`. The
 documentation website is generated separately by `web/build.py`.

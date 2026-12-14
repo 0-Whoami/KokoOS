@@ -1,5 +1,5 @@
 /**
- * @file apps/template/tests/test_sdk_cpp.cpp
+ * @file apps/example/tests/test_sdk_cpp.cpp
  * @brief Standalone C++23 SDK integration tests covering RAII wrappers, SpscQueue, and EventFlags.
  */
 

@@ -32,6 +32,10 @@ ASM_SRCS := $(call rwildcard,src,*.S)
 
 ifeq ($(STANDALONE),0)
 # Integrated OS build
+ifeq ($(APP_CFLAGS),-DEXAMPLE_BENCHMARK=1)
+C_SRCS += benchmark/workload.c benchmark/ports/kokoos/benchmark_port.c
+endif
+
 CC       := $(TARGET_CC)
 CXX      := $(TARGET_CXX)
 AS       := $(TARGET_AS)
@@ -46,15 +50,28 @@ OBJS := $(patsubst %.c,$(OUT_DIR)/%.o,$(C_SRCS)) \
 .PHONY: all clean
 all: $(APP_ARCHIVE)
 
+ifneq ($(strip $(STANDALONE)),1)
+.PHONY: FORCE
+FORCE:
+
+$(OUT_DIR)/.app-flags: FORCE
+	@$(call MKDIR_P,$(dir $@))
+	@printf '%s\n' '$(APP_CFLAGS)' > $@.tmp
+	@cmp -s $@.tmp $@ || mv $@.tmp $@
+	@rm -f $@.tmp
+
+$(OBJS): $(OUT_DIR)/.app-flags
+endif
+
 $(OUT_DIR)/%.o: %.c
 	@$(call MKDIR_P,$(dir $@))
 	@echo "  CC  $<"
-	@$(CC) $(TARGET_CFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
+	@$(CC) $(TARGET_CFLAGS) $(APP_CFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
 
 $(OUT_DIR)/%.o: %.cpp
 	@$(call MKDIR_P,$(dir $@))
 	@echo "  CXX $<"
-	@$(CXX) $(TARGET_CXXFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
+	@$(CXX) $(TARGET_CXXFLAGS) $(APP_CFLAGS) -MMD -MP $(INC_FLAG) -c $< -o $@
 
 $(OUT_DIR)/%.o: %.S
 	@$(call MKDIR_P,$(dir $@))
@@ -71,7 +88,7 @@ clean:
 
 -include $(OBJS:.o=.d)
 else
-# Standalone host build (after cloning template independently)
+# Standalone host build (after copying the example app independently)
 CC         ?= gcc
 CXX        ?= g++
 AS         ?= gcc
@@ -141,6 +158,7 @@ run: all
 
 test: $(TEST_BINS)
 	@$(foreach t,$(TEST_BINS),echo "=== RUN $(t) ===" && $(call RUN_CMD,$(t)) &&) true
+	@python3 -m unittest discover -s tests -p test_example_benchmark.py
 
 clean:
 	@$(call RM_RF,$(OUT_DIR))

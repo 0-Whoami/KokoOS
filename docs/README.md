@@ -80,29 +80,29 @@ The main source areas are:
 | Device I/O | `fs/file.c`, `drivers/`, `usr/include/sys/device.h` |
 | Freestanding library | `lib/libc/`, `usr/include/stdio.h`, `usr/include/string.h` |
 | Build and board configuration | `Makefile`, `boards/` |
-| Application template | `apps/template/` |
+| Example application | `apps/example/` |
 
 The standalone SDK mirrors these public headers:
 
-- `apps/template/sdk/include/accel.h`
-- `apps/template/sdk/include/arch.h`
-- `apps/template/sdk/include/config.h`
-- `apps/template/sdk/include/config_defaults.h`
-- `apps/template/sdk/include/errno.h`
-- `apps/template/sdk/include/fcntl.h`
-- `apps/template/sdk/include/pthread.h`
-- `apps/template/sdk/include/sched.h`
-- `apps/template/sdk/include/stdio.h`
-- `apps/template/sdk/include/stdlib.h`
-- `apps/template/sdk/include/string.h`
-- `apps/template/sdk/include/sys/app.h`
-- `apps/template/sdk/include/sys/app.hpp`
-- `apps/template/sdk/include/sys/device.h`
-- `apps/template/sdk/include/sys/event.h`
-- `apps/template/sdk/include/sys/init.h`
-- `apps/template/sdk/include/sys/ioctl.h`
-- `apps/template/sdk/include/sys/ipc.h`
-- `apps/template/sdk/include/sys/spsc.h`
-- `apps/template/sdk/include/unistd.h`
+- `apps/example/sdk/include/accel.h`
+- `apps/example/sdk/include/arch.h`
+- `apps/example/sdk/include/config.h`
+- `apps/example/sdk/include/config_defaults.h`
+- `apps/example/sdk/include/errno.h`
+- `apps/example/sdk/include/fcntl.h`
+- `apps/example/sdk/include/pthread.h`
+- `apps/example/sdk/include/sched.h`
+- `apps/example/sdk/include/stdio.h`
+- `apps/example/sdk/include/stdlib.h`
+- `apps/example/sdk/include/string.h`
+- `apps/example/sdk/include/sys/app.h`
+- `apps/example/sdk/include/sys/app.hpp`
+- `apps/example/sdk/include/sys/device.h`
+- `apps/example/sdk/include/sys/event.h`
+- `apps/example/sdk/include/sys/init.h`
+- `apps/example/sdk/include/sys/ioctl.h`
+- `apps/example/sdk/include/sys/ipc.h`
+- `apps/example/sdk/include/sys/spsc.h`
+- `apps/example/sdk/include/unistd.h`
 
 The shared toolchain definitions are in `boards/common/toolchain.mk`.

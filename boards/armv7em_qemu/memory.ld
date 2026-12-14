@@ -1,4 +1,4 @@
-/* Linker script for ARMv7E-M (QEMU MPS2-AN385 / Cortex-M4) */
+/* Linker script for ARMv7E-M (QEMU MPS2-AN386 / Cortex-M4) */
 MEMORY
 {
     FLASH (rx)  : ORIGIN = 0x00000000, LENGTH = 256K

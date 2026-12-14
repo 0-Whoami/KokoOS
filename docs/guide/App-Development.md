@@ -253,12 +253,12 @@ from scheduler and pthread APIs. Callers must not treat every failure as
 
 ## Build modes
 
-The template supports integrated and standalone builds:
+The example app supports integrated and standalone builds:
 
 - Integrated mode (`STANDALONE=0`) uses the root Makefile, target compiler,
   and KokoOS headers. The app archive is linked into the OS image.
 - Standalone mode (`STANDALONE=1`) uses the host compiler and
-  `apps/template/sdk/standalone.c`.
+  `apps/example/sdk/standalone.c`.
 
 The standalone runtime is a compatibility layer, not the kernel. It uses
 host `ucontext_t`, host allocation, and the host C library to run registered
@@ -268,9 +268,9 @@ discovers the same linker sections.
 Use:
 
 ```sh
-make -C apps/template run
-make -C apps/template test
-make run WITH_TEMPLATE=1
+make -C apps/example run
+make -C apps/example test
+make run WITH_EXAMPLE=1
 ```
 
 The integrated build renames an app's global `main` symbol to prevent multiple

@@ -150,10 +150,10 @@ Finish with app registration and its host compatibility runtime.
 
 | Order | Source | Focus |
 |---|---|---|
-| 1 | `apps/template/src/main.c` | Entry, hooks, IPC, I/O, and spawn example |
-| 2 | `apps/template/Makefile` | Integrated and standalone build modes |
-| 3 | `apps/template/sdk/standalone.c` | Host runtime and section discovery |
-| 4 | `apps/template/sdk/standalone.ld` | Host section boundaries |
+| 1 | `apps/example/src/main.c` | Entry, hooks, IPC, I/O, and spawn example |
+| 2 | `apps/example/Makefile` | Integrated and standalone build modes |
+| 3 | `apps/example/sdk/standalone.c` | Host runtime and section discovery |
+| 4 | `apps/example/sdk/standalone.ld` | Host section boundaries |
 | 5 | `usr/include/sys/app.h`, `usr/include/sys/app.hpp` | C and C++ interfaces |
 
 Trace one descriptor from macro expansion through `.apps`, boot startup,
@@ -169,8 +169,8 @@ Read tests after understanding the implementation they exercise.
 | Area | Sources |
 |---|---|
 | Kernel scheduler | `kernel/tests/` |
-| OS and libc behavior | `tools/bench_os.c`, app tests |
-| SDK ABI and APIs | `apps/template/tests/` |
+| Kernel benchmark | `kernel/tests/bench_kernel.c` |
+| SDK ABI and APIs | `apps/example/tests/` |
 | Build integration | root `Makefile` and app Makefiles |
 
 Use tests to confirm edge behavior, but do not treat a passing test as proof
@@ -187,7 +187,6 @@ fixtures together.
 | Debug scheduling | `kernel/src/sched.c`, architecture backend |
 | Add a CPU architecture | `kernel/include/arch.h`, `kernel/arch/` |
 | Understand app spawn | `init/main.c`, `usr/include/sys/app.h` |
-| Analyze stack use | `Makefile`, `tools/stack_usage.py` |
 
 **Previous:** [Porting and hardware acceleration](../internals/Porting-and-Hardware-Accel.md) |
 **Back to:** [Documentation home](../README.md)
