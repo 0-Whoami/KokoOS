@@ -100,13 +100,24 @@ comparison on `main`; the same run is also published in the Actions summary
 and as an artifact. Values remain pending until the first successful run.
 
 <!-- RTOS_BENCHMARK_RESULTS_START -->
+### Latest RTOS comparison — QEMU MPS2-AN386
 
-| RTOS | ELF text+rodata (B) | .data (B) | .bss (B) | Flash load (B) | Static SRAM (B) | Raw .bin (B) | Queue median / p95 (cycles) | Mutex median / p95 (cycles) |
+Shared example-app workload; Cortex-M4, `-Os`, statically allocated 2 KiB main/worker stacks, and 64 measured samples after 8 warm-ups. Queue latency is one blocking request/response round-trip. Mutex latency is one uncontended lock/unlock pair.
+
+- QEMU: `QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)`
+- ARM GCC: `arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119`
+- KokoOS: `97d9b4a`
+- FreeRTOS-Kernel: `V11.1.0`
+- Zephyr: `v4.1.0`
+- Common compiler flags: `-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -Os`.
+
+| RTOS | ELF text+rodata (B) | .data (B) | .bss (B) | Flash load (text+data, B) | Static SRAM (.data+.bss, B) | Raw .bin (B) | Queue median / p95 (cycles) | Mutex median / p95 (cycles) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| KokoOS | pending | pending | pending | pending | pending | pending | pending | pending |
-| FreeRTOS | pending | pending | pending | pending | pending | pending | pending | pending |
-| Zephyr | pending | pending | pending | pending | pending | pending | pending | pending |
+| KokoOS | 4,280 | 56 | 5,024 | 4,336 | 5,080 | 4,336 | 311 / 519 | 14 / 32 |
+| FreeRTOS | 7,764 | 4 | 6,144 | 7,768 | 6,148 | 7,768 | 251 / 290 | 38 / 85 |
+| Zephyr | 17,376 | 516 | 7,870 | 17,892 | 8,386 | 17,892 | 174 / 186 | 19 / 22 |
 
+Cycle counts use the Cortex-M SysTick down-counter and wrap within one tick; measured operations must finish in less than one tick. QEMU cycle counts are emulator-specific, not physical hardware timing or power measurements. ELF sizes include each RTOS's required boot and runtime code; `.bss` includes statically reserved task stacks and other static storage. Raw `.bin` size includes any flash image gaps, while `Flash load` is the summed ELF text and initialized data.
 <!-- RTOS_BENCHMARK_RESULTS_END -->
 
 Cycle counts use the Cortex-M SysTick down-counter and wrap within one tick;
