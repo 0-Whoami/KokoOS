@@ -83,7 +83,8 @@ example app's self-contained queue ping-pong and mutex benchmark under KokoOS,
 FreeRTOS, and Zephyr on Cortex-M4 QEMU MPS2-AN386. Benchmark code and tests
 live in [`apps/example/benchmark/`](./apps/example/benchmark/) and
 [`apps/example/tests/`](./apps/example/tests/). It reports ELF text/data/BSS,
-flash load, static SRAM, raw binary size, and cycle-count median/p95.
+flash load, static SRAM, raw binary size, and cycle-count median/p95. KokoOS
+reports through QEMU semihosting; FreeRTOS and Zephyr use their UART consoles.
 
 Run the comparison locally with the ARM GCC toolchain, QEMU, `west`, a Zephyr
 workspace, and a FreeRTOS-Kernel checkout:
