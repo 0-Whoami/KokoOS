@@ -84,21 +84,21 @@ the full Markdown report as a workflow artifact.
 
 | Operation | KokoOS | Host libc | KokoOS / libc |
 |---|---:|---:|---:|
-| `os_memcpy_64B_aligned` | 3.00 ns/op | 2.44 ns/op | 1.23x |
-| `os_memset_64B_aligned` | 3.00 ns/op | 2.17 ns/op | 1.38x |
-| `os_memcmp_64B_aligned` | 4.00 ns/op | 2.44 ns/op | 1.64x |
-| `os_memmove_64B_overlap` | 3.00 ns/op | 7.23 ns/op | 0.41x |
-| `os_memcpy_512B_aligned` | 19.00 ns/op | 6.66 ns/op | 2.85x |
-| `os_memset_512B_aligned` | 11.00 ns/op | 5.14 ns/op | 2.14x |
-| `os_memcmp_512B_aligned` | 25.00 ns/op | 5.77 ns/op | 4.33x |
-| `os_memmove_512B_overlap` | 19.00 ns/op | 14.15 ns/op | 1.34x |
-| `os_memcpy_4096B_aligned` | 145.00 ns/op | 36.28 ns/op | 4.00x |
-| `os_memset_4096B_aligned` | 72.00 ns/op | 38.38 ns/op | 1.88x |
-| `os_memcmp_4096B_aligned` | 173.00 ns/op | 37.68 ns/op | 4.59x |
-| `os_memmove_4096B_overlap` | 144.00 ns/op | 44.61 ns/op | 3.23x |
+| `os_memcpy_64B_aligned` | 5.00 ns/op | 2.78 ns/op | 1.80x |
+| `os_memset_64B_aligned` | 4.00 ns/op | 2.47 ns/op | 1.62x |
+| `os_memcmp_64B_aligned` | 5.00 ns/op | 3.09 ns/op | 1.62x |
+| `os_memmove_64B_overlap` | 4.00 ns/op | 8.94 ns/op | 0.45x |
+| `os_memcpy_512B_aligned` | 24.00 ns/op | 6.48 ns/op | 3.70x |
+| `os_memset_512B_aligned` | 14.00 ns/op | 7.10 ns/op | 1.97x |
+| `os_memcmp_512B_aligned` | 35.00 ns/op | 6.75 ns/op | 5.19x |
+| `os_memmove_512B_overlap` | 22.00 ns/op | 14.04 ns/op | 1.57x |
+| `os_memcpy_4096B_aligned` | 165.00 ns/op | 41.13 ns/op | 4.01x |
+| `os_memset_4096B_aligned` | 88.00 ns/op | 41.67 ns/op | 2.11x |
+| `os_memcmp_4096B_aligned` | 229.00 ns/op | 43.36 ns/op | 5.28x |
+| `os_memmove_4096B_overlap` | 165.00 ns/op | 59.51 ns/op | 2.77x |
 
-The values above are the latest GitHub Actions result, not a cross-machine
-guarantee. A ratio below `1.00x` means KokoOS was faster. Run
+The values above are from [GitHub Actions run 49216726980](https://github.com/0-Whoami/KokoOS/actions/runs/49216726980),
+not a cross-machine guarantee. A ratio below `1.00x` means KokoOS was faster. Run
 `make bench-compare` locally or use the latest workflow run for the current
 runner result.
 
