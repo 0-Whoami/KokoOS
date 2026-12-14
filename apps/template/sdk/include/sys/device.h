@@ -46,18 +46,8 @@ typedef struct device {
 #endif
 
 /** @brief Linker section placement attribute for `.devices` entries aligned to `device_t`. */
-#if defined(__has_attribute)
-#if __has_attribute(retain)
-#define DEV_SECTION_ATTR(sec)                                                 \
-    __attribute__((section(sec), used, retain, aligned(DEV_ALIGNOF(device_t))))
-#else
 #define DEV_SECTION_ATTR(sec)                                                 \
     __attribute__((section(sec), used, aligned(DEV_ALIGNOF(device_t))))
-#endif
-#else
-#define DEV_SECTION_ATTR(sec)                                                 \
-    __attribute__((section(sec), used, aligned(DEV_ALIGNOF(device_t))))
-#endif
 
 /**
  * @brief Registers a `device_t` entry in the `.devices` linker section.
@@ -87,7 +77,7 @@ typedef struct device {
 #define DEV_DEFINE_OPS_INNER(id, dev_name, dev_ctx, ...)                      \
     static const file_ops_t DEV_CAT(_dev_ops_, id) = { __VA_ARGS__ };         \
     static const device_t DEV_CAT(_dev_, id)                                  \
-        __attribute__((section(".devices"), used, retain,                     \
+        __attribute__((section(".devices"), used,                            \
                        aligned(DEV_ALIGNOF(device_t)))) = {                   \
         .name = (dev_name),                                                   \
         .ops  = &DEV_CAT(_dev_ops_, id),                                      \

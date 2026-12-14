@@ -98,19 +98,9 @@ extern "C"
 #define APP_STATIC_ASSERT(c, msg) _Static_assert((c), msg)
 #endif
 
-/** @brief Linker section placement attribute with `used`, optional `retain`, and explicit alignment. */
-#if defined(__has_attribute)
-#if __has_attribute(retain)
-#define APP_SECTION_ATTR(sec, align_bytes) \
-    __attribute__((section(sec), used, retain, aligned(align_bytes)))
-#else
+/** @brief Linker section placement attribute with `used` and explicit alignment. */
 #define APP_SECTION_ATTR(sec, align_bytes) \
     __attribute__((section(sec), used, aligned(align_bytes)))
-#endif
-#else
-#define APP_SECTION_ATTR(sec, align_bytes) \
-    __attribute__((section(sec), used, aligned(align_bytes)))
-#endif
 
 #if HAS_MPU
 /** @brief Stack alignment in bytes for `.bss.app_stacks` (32-byte MPU guard aligned). */

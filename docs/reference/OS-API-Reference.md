@@ -76,9 +76,9 @@ typedef struct device {
 with null open, close, and ioctl callbacks. `DEVICE_DEFINE()` allows a caller
 to provide a fully designated `device_t`.
 
-The macros use `__COUNTER__` for unique symbols, `used` and `retain`
-attributes when available, and alignment matching `device_t`. The linker
-script must keep `.devices`; otherwise the registration can be discarded.
+The macros use `__COUNTER__` for unique symbols, `used`, and alignment matching
+`device_t`. The linker script keeps `.devices`; otherwise the registration can
+be discarded.
 
 The console registration is in [`drivers/tty.c`](../../drivers/tty.c):
 
