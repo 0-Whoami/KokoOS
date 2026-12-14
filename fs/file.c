@@ -350,14 +350,3 @@ static int fs_init(void)
 /** @brief Registers fs_init() in the `.init_3` filesystem initcall section. */
 INIT_FS(fs_init);
 #endif
-
-#if !TARGET_HOST
-/* Linker symbol aliases exposing standard POSIX names for freestanding builds. */
-int  open(const char *path, int flags) __attribute__((alias("sys_open")));
-long read(int fd, void *buf, size_t count) __attribute__((alias("sys_read")));
-long write(int fd, const void *buf, size_t count) __attribute__((alias("sys_write")));
-int  close(int fd) __attribute__((alias("sys_close")));
-int  ioctl(int fd, unsigned long request, void *arg) __attribute__((alias("sys_ioctl")));
-unsigned int sleep(unsigned int seconds) __attribute__((alias("sys_sleep")));
-int  usleep(uint32_t usec) __attribute__((alias("sys_usleep")));
-#endif

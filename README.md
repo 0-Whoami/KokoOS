@@ -78,26 +78,26 @@ The complete tool and target matrix is in
 ## Performance comparison
 
 The [performance workflow](./.github/workflows/performance.yml) compares
-KokoOS's memory and IPC primitives with the host libc on the same GitHub Actions
+KokoOS's memory primitives with the host libc on the same GitHub Actions
 runner. It reports median nanoseconds per operation from 25 samples and uploads
 the full Markdown report as a workflow artifact.
 
 | Operation | KokoOS | Host libc | KokoOS / libc |
 |---|---:|---:|---:|
-| `os_memcpy_64B_aligned` | 3.00 ns/op | 1.91 ns/op | 1.57x |
-| `os_memset_64B_aligned` | 4.00 ns/op | 1.91 ns/op | 2.09x |
-| `os_memcmp_64B_aligned` | 6.00 ns/op | 2.00 ns/op | 3.00x |
-| `os_memmove_64B_overlap` | 5.00 ns/op | 6.67 ns/op | 0.75x |
-| `os_memcpy_512B_aligned` | 20.00 ns/op | 5.72 ns/op | 3.50x |
-| `os_memset_512B_aligned` | 18.00 ns/op | 7.15 ns/op | 2.52x |
-| `os_memcmp_512B_aligned` | 33.00 ns/op | 5.12 ns/op | 6.45x |
-| `os_memmove_512B_overlap` | 17.00 ns/op | 10.51 ns/op | 1.62x |
-| `os_memcpy_4096B_aligned` | 164.00 ns/op | 32.72 ns/op | 5.01x |
-| `os_memset_4096B_aligned` | 143.00 ns/op | 33.86 ns/op | 4.22x |
-| `os_memcmp_4096B_aligned` | 257.00 ns/op | 31.81 ns/op | 8.08x |
-| `os_memmove_4096B_overlap` | 174.00 ns/op | 37.87 ns/op | 4.59x |
+| `os_memcpy_64B_aligned` | 3.00 ns/op | 2.44 ns/op | 1.23x |
+| `os_memset_64B_aligned` | 3.00 ns/op | 2.17 ns/op | 1.38x |
+| `os_memcmp_64B_aligned` | 4.00 ns/op | 2.44 ns/op | 1.64x |
+| `os_memmove_64B_overlap` | 3.00 ns/op | 7.23 ns/op | 0.41x |
+| `os_memcpy_512B_aligned` | 19.00 ns/op | 6.66 ns/op | 2.85x |
+| `os_memset_512B_aligned` | 11.00 ns/op | 5.14 ns/op | 2.14x |
+| `os_memcmp_512B_aligned` | 25.00 ns/op | 5.77 ns/op | 4.33x |
+| `os_memmove_512B_overlap` | 19.00 ns/op | 14.15 ns/op | 1.34x |
+| `os_memcpy_4096B_aligned` | 145.00 ns/op | 36.28 ns/op | 4.00x |
+| `os_memset_4096B_aligned` | 72.00 ns/op | 38.38 ns/op | 1.88x |
+| `os_memcmp_4096B_aligned` | 173.00 ns/op | 37.68 ns/op | 4.59x |
+| `os_memmove_4096B_overlap` | 144.00 ns/op | 44.61 ns/op | 3.23x |
 
-The values above are a representative local result, not a cross-machine
+The values above are the latest GitHub Actions result, not a cross-machine
 guarantee. A ratio below `1.00x` means KokoOS was faster. Run
 `make bench-compare` locally or use the latest workflow run for the current
 runner result.

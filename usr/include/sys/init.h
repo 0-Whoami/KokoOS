@@ -31,15 +31,9 @@ typedef int (*init_call_t)(void);
 #endif
 
 #if defined(__has_attribute)
-#if __has_attribute(retain)
-/** @brief Linker section placement attribute preserving initcall entries across GC. */
-#define INIT_SECTION_ATTR(sec)                                                \
-    __attribute__((section(sec), used, retain, aligned(INIT_ALIGNOF(init_call_t))))
-#else
 /** @brief Linker section placement attribute for initcall function pointers. */
 #define INIT_SECTION_ATTR(sec)                                                \
     __attribute__((section(sec), used, aligned(INIT_ALIGNOF(init_call_t))))
-#endif
 #else
 /** @brief Linker section placement attribute for initcall function pointers. */
 #define INIT_SECTION_ATTR(sec)                                                \

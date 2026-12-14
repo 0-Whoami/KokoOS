@@ -271,8 +271,8 @@ clamp a result.
 
 ### Standard aliases
 
-On bare-metal builds, `string.c` and `fs/file.c` expose standard names as
-aliases:
+On bare-metal builds, `string.c`, `fs/file.c`, and `fs/aliases.c` expose
+standard names as aliases:
 
 - `memcpy`, `memset`, `memmove`, `memcmp`, `strlen`, `strcmp`, `strncmp`,
   `strchr`;
