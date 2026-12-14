@@ -84,8 +84,8 @@ The console registration is in [`drivers/tty.c`](../../drivers/tty.c):
 
 - `tty0` has static read and write callbacks;
 - host builds call `host_tty_read()` and `host_tty_write()`;
-- ARM builds write to UART0 data register `0x40004000`;
-- ARM writes poll flag register `0x40004018` bit 5 before each byte;
+- ARM builds configure the MPS2 CMSDK UART0 at `0x40004000` for 115200 baud;
+- ARM writes poll state register `0x40004004` bit 0 (TXFULL) before each byte;
 - ARM receive is unimplemented and returns zero.
 
 The host implementation is in

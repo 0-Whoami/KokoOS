@@ -1,10 +1,11 @@
 /**
  * @file drivers/tty.c
- * @brief Console TTY device driver ("tty0") for QEMU PL011 UART and host builds.
+ * @brief Console TTY device driver ("tty0") for MPS2 CMSDK UART and host builds.
  */
 
 #include "config_defaults.h"
 #include "sys/device.h"
+#include "sys/init.h"
 
 #if TARGET_HOST
 /**
@@ -25,10 +26,31 @@ long host_tty_read(void *buf, size_t count);
  */
 long host_tty_write(const void *buf, size_t count);
 #else
-/** @brief PL011 UART0 Data Register (MMIO at `0x40004000`). */
-#define UART0_DR (*(volatile unsigned int *)0x40004000u)
-/** @brief PL011 UART0 Flag Register (MMIO at `0x40004018`); bit 5 (TXFF) indicates TX FIFO full. */
-#define UART0_FR (*(volatile unsigned int *)0x40004018u)
+/** @brief CMSDK UART0 Data Register (MMIO at `0x40004000`). */
+#define UART0_DATA (*(volatile unsigned int *)0x40004000u)
+/** @brief CMSDK UART0 State Register (MMIO at `0x40004004`); bit 0 is TXFULL. */
+#define UART0_STATE (*(volatile unsigned int *)0x40004004u)
+/** @brief CMSDK UART0 Control Register (MMIO at `0x40004008`); bit 0 enables TX. */
+#define UART0_CTRL (*(volatile unsigned int *)0x40004008u)
+/** @brief CMSDK UART0 Baud Divider Register (MMIO at `0x40004010`). */
+#define UART0_BAUDDIV (*(volatile unsigned int *)0x40004010u)
+/** @brief MPS2-AN386 peripheral clock frequency in Hz. */
+#define UART_CLOCK_HZ 25000000u
+/** @brief UART baud rate used by the MPS2 console. */
+#define UART_BAUD_RATE 115200u
+
+/**
+ * @brief Configures CMSDK UART0 for 115200-baud transmit before app startup.
+ * @return 0 after configuring the UART.
+ */
+static int tty_init(void)
+{
+    UART0_BAUDDIV = UART_CLOCK_HZ / UART_BAUD_RATE;
+    UART0_CTRL = 1u;
+    return 0;
+}
+
+INIT_DRIVER(tty_init);
 #endif
 
 /**
@@ -61,7 +83,7 @@ static long tty_read(void *ctx, void *buf, size_t count)
  * @param count Number of bytes to write.
  * @return Number of bytes written, or negative errno on host write failure.
  *
- * @note On bare-metal targets, spins on `UART0_FR` bit 5 (TXFF) before writing each byte.
+ * @note On ARM, spins on `UART0_STATE` bit 0 (TXFULL) before writing each byte.
  */
 static long tty_write(void *ctx, const void *buf, size_t count)
 {
@@ -71,9 +93,9 @@ static long tty_write(void *ctx, const void *buf, size_t count)
 #else
     const unsigned char *p = (const unsigned char *)buf;
     for (size_t i = 0; i < count; i++) {
-        while (UART0_FR & (1u << 5)) {
+        while (UART0_STATE & 1u) {
         }
-        UART0_DR = p[i];
+        UART0_DATA = p[i];
     }
     return (long)count;
 #endif
