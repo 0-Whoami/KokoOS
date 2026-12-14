@@ -109,8 +109,10 @@ and as an artifact. Values remain pending until the first successful run.
 
 <!-- RTOS_BENCHMARK_RESULTS_END -->
 
-QEMU cycle counts are emulator-specific, not physical hardware timing or
-power measurements. No host-libc timing is presented as an RTOS comparison.
+Cycle counts use the Cortex-M SysTick down-counter and wrap within one tick;
+each measured operation must complete in less than one tick. QEMU counts are
+emulator-specific, not physical hardware timing or power measurements. No
+host-libc timing is presented as an RTOS comparison.
 
 ## Contributing
 
