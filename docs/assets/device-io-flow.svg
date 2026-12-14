@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 360 420" role="img" aria-labelledby="title desc">
+  <title id="title">KokoOS device I/O path</title>
+  <desc id="desc">Application I/O calls enter fs/file.c, resolve a device by name or descriptor, invoke a file_ops callback, and return a result or set errno.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+  </defs>
+  <rect width="360" height="420" rx="12" fill="#f8fafc"/>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="180" y="30" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">Device I/O path</text>
+
+    <rect x="36" y="48" width="288" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="180" y="71" text-anchor="middle" font-size="15" font-weight="700" fill="#1e3a8a">Application call</text>
+    <text x="180" y="91" text-anchor="middle" font-size="14" fill="#1e293b">open / read / write / ioctl</text>
+
+    <rect x="36" y="126" width="288" height="54" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+    <text x="180" y="149" text-anchor="middle" font-size="15" font-weight="700" fill="#1e293b">fs/file.c</text>
+    <text x="180" y="169" text-anchor="middle" font-size="14" fill="#1e293b">sys_* validates and dispatches</text>
+
+    <rect x="36" y="204" width="288" height="64" rx="8" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+    <text x="180" y="228" text-anchor="middle" font-size="15" font-weight="700" fill="#9a3412">Resolve the device</text>
+    <text x="180" y="250" text-anchor="middle" font-size="14" fill="#1e293b">open: exact name · I/O: descriptor</text>
+
+    <rect x="36" y="292" width="288" height="54" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+    <text x="180" y="315" text-anchor="middle" font-size="15" font-weight="700" fill="#115e59">device_t → file_ops_t</text>
+    <text x="180" y="335" text-anchor="middle" font-size="14" fill="#1e293b">Call the matching driver handler</text>
+
+    <rect x="36" y="370" width="288" height="38" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <text x="180" y="395" text-anchor="middle" font-size="14" font-weight="700" fill="#4c1d95">Return a result, or set errno</text>
+
+    <g fill="none" stroke="#2563eb" stroke-width="2.5" marker-end="url(#arrow)">
+      <path d="M180 102 L180 122"/>
+      <path d="M180 180 L180 200"/>
+      <path d="M180 268 L180 288"/>
+      <path d="M180 346 L180 366"/>
+    </g>
+  </g>
+</svg>

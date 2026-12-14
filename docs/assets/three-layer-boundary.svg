@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 480 420" role="img" aria-labelledby="title desc">
+  <title id="title">KokoOS three-layer boundary</title>
+  <desc id="desc">Applications use public interfaces, the OS layer glues services to hardware and applications, and the kernel remains independent.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+  </defs>
+  <rect width="480" height="420" rx="12" fill="#f8fafc"/>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="240" y="34" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">KokoOS dependency boundary</text>
+
+    <rect x="40" y="58" width="400" height="96" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="64" y="86" font-size="18" font-weight="700" fill="#1e3a8a">Applications</text>
+    <text x="64" y="112" font-size="14" fill="#1e293b">C, C++23, or assembly entry points</text>
+    <text x="64" y="136" font-size="14" fill="#1e293b">Use usr/include and kernel/include APIs</text>
+
+    <rect x="40" y="178" width="400" height="120" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+    <text x="64" y="206" font-size="18" font-weight="700" fill="#115e59">OS layer</text>
+    <text x="64" y="232" font-size="14" fill="#1e293b">init and linker-section discovery</text>
+    <text x="64" y="256" font-size="14" fill="#1e293b">Filesystem, drivers, and freestanding libc</text>
+    <text x="64" y="280" font-size="14" fill="#1e293b">Public interfaces in usr/include</text>
+
+    <rect x="40" y="322" width="400" height="74" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <text x="64" y="350" font-size="18" font-weight="700" fill="#4c1d95">Kernel</text>
+    <text x="64" y="376" font-size="14" fill="#1e293b">Independent scheduler and synchronization</text>
+
+    <path d="M240 306 L240 318" fill="none" stroke="#2563eb" stroke-width="3" marker-end="url(#arrow)"/>
+    <path d="M240 162 L240 174" fill="none" stroke="#2563eb" stroke-width="3" marker-end="url(#arrow)"/>
+  </g>
+</svg>

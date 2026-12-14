@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 480 620" role="img" aria-labelledby="title desc">
+  <title id="title">KokoOS boot flow</title>
+  <desc id="desc">Boot starts from reset or the host main function, initializes the scheduler and initcalls, runs optional app init hooks, launches app tasks, and starts scheduling.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+  </defs>
+  <rect width="480" height="590" rx="12" fill="#f8fafc"/>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="240" y="34" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">Boot sequence</text>
+
+    <rect x="88" y="58" width="304" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="240" y="90" text-anchor="middle" font-size="16" font-weight="700" fill="#1e3a8a">Reset handler or host main()</text>
+
+    <rect x="88" y="132" width="304" height="54" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+    <text x="240" y="164" text-anchor="middle" font-size="16" font-weight="700" fill="#1e293b">os_boot() in init/main.c</text>
+
+    <rect x="88" y="206" width="304" height="54" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+    <text x="240" y="238" text-anchor="middle" font-size="16" font-weight="700" fill="#1e293b">sched_init()</text>
+
+    <rect x="88" y="280" width="304" height="54" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+    <text x="240" y="312" text-anchor="middle" font-size="15" font-weight="700" fill="#115e59">Run init_1, init_2, and init_3</text>
+
+    <polygon points="240,354 324,404 240,454 156,404" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+    <text x="240" y="399" text-anchor="middle" font-size="15" font-weight="700" fill="#9a3412">App hooks enabled?</text>
+    <text x="240" y="420" text-anchor="middle" font-size="13" fill="#9a3412">ENABLE_APP_HOOKS</text>
+
+    <rect x="24" y="474" width="196" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <text x="122" y="506" text-anchor="middle" font-size="15" font-weight="700" fill="#4c1d95">Call app init hooks</text>
+    <rect x="260" y="474" width="196" height="54" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <text x="358" y="506" text-anchor="middle" font-size="15" font-weight="700" fill="#4c1d95">Skip app init hooks</text>
+
+    <rect x="88" y="548" width="304" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="240" y="580" text-anchor="middle" font-size="15" font-weight="700" fill="#1e3a8a">Scan apps, create tasks, sched_start()</text>
+
+    <g fill="none" stroke="#2563eb" stroke-width="3" marker-end="url(#arrow)">
+      <path d="M240 112 L240 128"/>
+      <path d="M240 186 L240 202"/>
+      <path d="M240 260 L240 276"/>
+      <path d="M240 334 L240 350"/>
+      <path d="M156 404 L122 470"/>
+      <path d="M324 404 L358 470"/>
+      <path d="M122 528 L122 538 L240 538 L240 544"/>
+      <path d="M358 528 L358 538 L240 538 L240 544"/>
+    </g>
+    <text x="92" y="402" font-size="13" font-weight="700" fill="#9a3412">Yes</text>
+    <text x="392" y="402" font-size="13" font-weight="700" fill="#9a3412">No</text>
+  </g>
+</svg>

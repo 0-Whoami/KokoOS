@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 480 560" role="img" aria-labelledby="title desc">
+  <title id="title">KokoOS kernel task lifecycle</title>
+  <desc id="desc">Kernel tasks move among unused, ready, running, blocked, sleeping, and dead states according to creation, scheduling, wait, sleep, wake, exit, join, and detach operations.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+  </defs>
+  <rect width="480" height="560" rx="12" fill="#f8fafc"/>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="240" y="34" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">Kernel task lifecycle</text>
+
+    <rect x="42" y="68" width="116" height="62" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+    <text x="100" y="96" text-anchor="middle" font-size="16" font-weight="700" fill="#334155">Unused</text>
+    <text x="100" y="118" text-anchor="middle" font-size="13" fill="#1e293b">Slot available</text>
+
+    <rect x="182" y="68" width="116" height="62" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="240" y="96" text-anchor="middle" font-size="16" font-weight="700" fill="#1e3a8a">Ready</text>
+    <text x="240" y="118" text-anchor="middle" font-size="13" fill="#1e293b">Priority queue</text>
+
+    <rect x="322" y="68" width="116" height="62" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+    <text x="380" y="96" text-anchor="middle" font-size="16" font-weight="700" fill="#115e59">Running</text>
+    <text x="380" y="118" text-anchor="middle" font-size="13" fill="#1e293b">On CPU</text>
+
+    <rect x="42" y="210" width="116" height="62" rx="8" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+    <text x="100" y="238" text-anchor="middle" font-size="16" font-weight="700" fill="#9a3412">Blocked</text>
+    <text x="100" y="260" text-anchor="middle" font-size="13" fill="#1e293b">Wait queue</text>
+
+    <rect x="182" y="210" width="116" height="62" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <text x="240" y="238" text-anchor="middle" font-size="16" font-weight="700" fill="#4c1d95">Sleeping</text>
+    <text x="240" y="260" text-anchor="middle" font-size="13" fill="#1e293b">Wake deadline</text>
+
+    <rect x="322" y="210" width="116" height="62" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+    <text x="380" y="238" text-anchor="middle" font-size="16" font-weight="700" fill="#991b1b">Dead</text>
+    <text x="380" y="260" text-anchor="middle" font-size="13" fill="#1e293b">Exit complete</text>
+
+    <g fill="none" stroke="#2563eb" stroke-width="3" marker-end="url(#arrow)">
+      <path d="M158 99 L178 99"/>
+      <path d="M298 99 L318 99"/>
+      <path d="M322 130 L298 206"/>
+      <path d="M182 241 L158 241"/>
+      <path d="M298 241 L318 241"/>
+      <path d="M380 130 L380 206"/>
+    </g>
+    <text x="198" y="149" font-size="13" fill="#1e293b">Yield or reschedule</text>
+    <text x="300" y="170" font-size="13" fill="#1e293b" text-anchor="end">To ready</text>
+
+    <rect x="42" y="316" width="396" height="206" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
+    <text x="240" y="348" text-anchor="middle" font-size="17" font-weight="700" fill="#0f172a">Lifecycle operations</text>
+    <text x="64" y="378" font-size="14" fill="#1e293b">Creation: allocates a task slot and makes the task ready.</text>
+    <text x="64" y="406" font-size="14" fill="#1e293b">Block or sleep: leaves the ready queue.</text>
+    <text x="64" y="434" font-size="14" fill="#1e293b">Wake: returns the task to the ready queue.</text>
+    <text x="64" y="462" font-size="14" fill="#1e293b">Exit: marks the task dead or reclaims a detached slot.</text>
+    <text x="64" y="490" font-size="14" fill="#1e293b">Join or detach: completes task cleanup.</text>
+  </g>
+</svg>

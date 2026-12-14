@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 360 600" role="img" aria-labelledby="title desc">
+  <title id="title">KokoOS scheduler operation</title>
+  <desc id="desc">The scheduler checks due sleepers, selects the highest-priority ready queue, decides whether to preempt, dequeues the next task, and switches context.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+  </defs>
+  <rect width="360" height="600" rx="12" fill="#f8fafc"/>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="180" y="30" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">Scheduler decision</text>
+
+    <rect x="36" y="48" width="288" height="58" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="180" y="72" text-anchor="middle" font-size="15" font-weight="700" fill="#1e3a8a">Enter under IRQ lock</text>
+    <text x="180" y="92" text-anchor="middle" font-size="14" fill="#1e293b">Synchronize host ticks when needed</text>
+
+    <rect x="36" y="130" width="288" height="58" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+    <text x="180" y="154" text-anchor="middle" font-size="15" font-weight="700" fill="#1e293b">Wake due sleepers</text>
+    <text x="180" y="174" text-anchor="middle" font-size="14" fill="#1e293b">Move deadlines to ready queues</text>
+
+    <polygon points="180,214 286,264 180,314 74,264" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+    <text x="180" y="258" text-anchor="middle" font-size="15" font-weight="700" fill="#9a3412">Ready queue empty?</text>
+    <text x="180" y="278" text-anchor="middle" font-size="14" fill="#9a3412">Check ready_mask</text>
+
+    <rect x="36" y="338" width="288" height="58" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+    <text x="180" y="362" text-anchor="middle" font-size="15" font-weight="700" fill="#4c1d95">Select lowest set priority bit</text>
+    <text x="180" y="382" text-anchor="middle" font-size="14" fill="#1e293b">Choose the queue head task</text>
+
+    <polygon points="180,422 286,472 180,522 74,472" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+    <text x="180" y="466" text-anchor="middle" font-size="15" font-weight="700" fill="#9a3412">Current task keeps CPU?</text>
+    <text x="180" y="486" text-anchor="middle" font-size="13" fill="#9a3412">Priority and round-robin policy</text>
+
+    <rect x="20" y="546" width="150" height="42" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+    <text x="95" y="571" text-anchor="middle" font-size="14" font-weight="700" fill="#115e59">Switch to idle task</text>
+
+    <rect x="190" y="546" width="150" height="42" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+    <text x="265" y="564" text-anchor="middle" font-size="13" font-weight="700" fill="#115e59">Requeue current</text>
+    <text x="265" y="579" text-anchor="middle" font-size="13" font-weight="700" fill="#115e59">Switch selected task</text>
+
+    <g fill="none" stroke="#2563eb" stroke-width="2.5" marker-end="url(#arrow)">
+      <path d="M180 106 L180 126"/>
+      <path d="M180 188 L180 210"/>
+      <path d="M180 314 L180 334"/>
+      <path d="M180 396 L180 418"/>
+      <path d="M150 522 L95 542"/>
+      <path d="M210 522 L265 542"/>
+    </g>
+    <text x="194" y="329" font-size="13" font-weight="700" fill="#9a3412">No</text>
+    <text x="300" y="270" font-size="13" font-weight="700" fill="#9a3412">Yes</text>
+    <path d="M286 264 L326 264 L326 520 L95 520 L95 542" fill="none" stroke="#2563eb" stroke-width="2.5" marker-end="url(#arrow)"/>
+    <text x="220" y="540" font-size="13" font-weight="700" fill="#9a3412">No</text>
+  </g>
+</svg>

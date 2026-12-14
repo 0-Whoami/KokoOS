@@ -1,41 +1,108 @@
-# KokoOS Documentation
+# KokoOS documentation
 
-Welcome to the **KokoOS** documentation (`docs/`). It is organized into `guide/`, `reference/`, and `internals/` and structured like a book: each chapter starts with the mental model (_why_ a mechanism exists and _how_ it flows), walks through concrete examples, and ends with the exact specification.
+This book explains how KokoOS is designed, implemented, configured, and
+ported. It is written for developers who want to understand the system from
+first principles and for engineers who need exact interfaces and constraints.
 
-## Table of Contents
+The source code remains authoritative. Each chapter identifies the
+implementation paths and configuration-dependent behavior that affect its
+claims.
 
-### Part I — Start & Orient
+## Reading order
 
-1. **[Getting Started](./guide/Getting-Started.md)** — Prerequisites, cloning with submodules, running `make test` and `make run`, overriding config flags, creating your first app, and ARM cross-builds.
-2. **[Architecture & Boot Flow](./internals/Architecture.md)** — The three-layer boundary, zero-unused-overhead static memory model, ELF linker-section packing (`.init_1..3`, `.devices`, `.apps`, `.app_*`, `.bss.app_*`), and the exact boot timeline.
+1. [Getting started](./guide/Getting-Started.md) — prerequisites, host build,
+   application creation, and ARM cross-build.
+2. [Architecture and boot flow](./internals/Architecture.md) — system layers,
+   reset, initcalls, linker registration, memory ownership, and runtime
+   execution.
+3. [Build system and configuration](./reference/Build-and-Config.md) — targets,
+   configuration generation, app discovery, SDK synchronization, and
+   analysis tools.
+4. [Application development](./guide/App-Development.md) — descriptors,
+   registration macros, roles, hooks, boot startup, spawning, and build modes.
+5. [OS APIs and drivers](./reference/OS-API-Reference.md) — descriptors,
+   device callbacks, ioctl, libc, threads, synchronization, and IPC.
+6. [Porting and hardware acceleration](./internals/Porting-and-Hardware-Accel.md)
+   — architecture contracts, startup, linker requirements, stack protection,
+   and accelerator selection.
+7. [Codebase reading guide](./guide/Reading-Guide.md) — dependency-aware source
+   traversal with checkpoints.
 
-### Part II — Build, Develop & Reference
+## Reference topics
 
-3. **[Build System & Configuration](./reference/Build-and-Config.md)** — `Makefile` targets (including `make size`), `boards/<target>/config.mk`, all 30 `CONFIG_KEYS` with `_Static_assert` invariants, `compile_commands.json`, and the app build contract.
-4. **[Application Development](./guide/App-Development.md)** — `apps/template/` layout (`sdk/standalone.{c,ld}`), standalone vs. integrated builds, `APP_ROLE_*` bitmasks (including `APP_ROLE_APP`), `APP_DEFINE` / `ENTRY_DEFINE` / `SERVICE_DEFINE`, `APP_ON_*` hook macros, `app_spawn()` / `app_list_launchable()`, and the C++23 SDK (`sys/app.hpp`).
-5. **[OS API & Driver Reference](./reference/OS-API-Reference.md)** — POSIX file I/O (`MAX_FILES=0` zero-RAM mode, `IOCTL_*` / `ioctl_call`), freestanding `lib/libc/` (`ENABLE_PRINTF_64`), compact `pthread` sync, `DEVICE_DEFINE_SIMPLE` / `DEVICE_DEFINE_WITH_OPS`, and lock-free SPSC / event / IPC headers (`sys/spsc.h`, `sys/event.h`, `sys/ipc.h`).
+| Topic | Chapter |
+|---|---|
+| Boot and reset | [Architecture and boot flow](./internals/Architecture.md#boot-and-initialization) |
+| Linker sections | [Architecture and boot flow](./internals/Architecture.md#linker-registration) |
+| Static memory | [Architecture and boot flow](./internals/Architecture.md#memory-ownership) |
+| Configuration keys | [Build system and configuration](./reference/Build-and-Config.md#configuration-keys) |
+| Application descriptors | [Application development](./guide/App-Development.md#application-model) |
+| Device I/O | [OS APIs and drivers](./reference/OS-API-Reference.md#io-architecture) |
+| Freestanding library | [OS APIs and drivers](./reference/OS-API-Reference.md#freestanding-c-library) |
+| Architecture port | [Porting and hardware acceleration](./internals/Porting-and-Hardware-Accel.md#architecture-contract) |
 
-### Part III — Internals & Porting
+## Kernel documentation
 
-6. **[Porting & Hardware Acceleration](./internals/Porting-and-Hardware-Accel.md)** — Implementing `kernel/include/arch.h`, stack frame & PendSV/SysTick contracts, `accel.h` compile-time primitives, and verifying zero overhead with `nm` / `objdump`.
-7. **[Codebase Reading Guide](./guide/Reading-Guide.md)** — A 5-phase, file-by-file reading path through the entire repository with checkpoints.
-
----
-
-## Standalone Kernel Docs (`kernel/` Submodule)
-
-The `kernel/` directory is an independent submodule (`KokoOS_kernel`) with its own concise documentation for standalone use:
+The `kernel/` submodule has standalone documentation:
 
 - [Kernel README](../kernel/readme.md)
-- [Kernel Architecture](../kernel/docs/architecture.md)
-- [Scheduler & Synchronization](../kernel/docs/scheduler-and-sync.md)
-- [Architecture Porting Guide](../kernel/docs/arch-porting.md)
+- [Kernel architecture](../kernel/docs/architecture.md)
+- [Scheduler and synchronization](../kernel/docs/scheduler-and-sync.md)
+- [Architecture porting](../kernel/docs/arch-porting.md)
 
-## Conventions Used
+The parent architecture chapter covers system-wide boot and OS boundaries.
+The kernel chapters focus on scheduler objects and CPU backend contracts.
 
-- **Compile-time flags** (e.g., `ENABLE_SLEEP_HOOKS=0`) are preprocessor macros generated into `build/<target>/config_include/config.h` and guarded by `kernel/include/config_defaults.h`.
-- **Priorities**: `0` is the **highest** priority; `MAX_PRIORITIES - 1` is reserved for the kernel idle task.
-- **Error returns**:
-  - `pthread_*` and `sched_task_*` functions return `0` on success or a **positive** `errno` code (`EINVAL`, `ENOMEM`, `EBUSY`, etc.).
-  - POSIX I/O functions (`open`, `read`, `write`, `close`, `ioctl`) return `-1` on failure and store the positive error code in per-task `errno`.
-  - Driver `file_ops_t` callbacks return `>= 0` on success or **negative** `-errno` on failure.
+## Conventions
+
+- Priority zero is highest. `MAX_PRIORITIES - 1` is reserved for idle.
+- Scheduler and thread APIs return zero on success and positive errno values
+  on failure.
+- POSIX-style I/O APIs return `-1` and set positive `errno`.
+- Driver callbacks return a non-negative result or negative `-errno`.
+- Linker ranges are half-open: start is included and stop is excluded.
+- Configuration values are compile-time constants. Optional behavior can
+  add fields, storage, or functions.
+
+The definitions for technical terms are collected in the
+[glossary](./glossary.md#glossary).
+
+## Source map
+
+The main source areas are:
+
+| Area | Sources |
+|---|---|
+| Boot and app lifecycle | `init/main.c`, `usr/include/sys/app.h` |
+| Kernel scheduler | `kernel/src/sched.c`, `kernel/include/sched.h` |
+| Threads and synchronization | `kernel/src/pthread.c`, `kernel/include/pthread.h` |
+| Architecture backends | `kernel/arch/host/`, `kernel/arch/arm/armv7em/` |
+| Device I/O | `fs/file.c`, `drivers/`, `usr/include/sys/device.h` |
+| Freestanding library | `lib/libc/`, `usr/include/stdio.h`, `usr/include/string.h` |
+| Build and board configuration | `Makefile`, `boards/` |
+| Application template | `apps/template/` |
+
+The standalone SDK mirrors these public headers:
+
+- `apps/template/sdk/include/accel.h`
+- `apps/template/sdk/include/arch.h`
+- `apps/template/sdk/include/config.h`
+- `apps/template/sdk/include/config_defaults.h`
+- `apps/template/sdk/include/errno.h`
+- `apps/template/sdk/include/fcntl.h`
+- `apps/template/sdk/include/pthread.h`
+- `apps/template/sdk/include/sched.h`
+- `apps/template/sdk/include/stdio.h`
+- `apps/template/sdk/include/stdlib.h`
+- `apps/template/sdk/include/string.h`
+- `apps/template/sdk/include/sys/app.h`
+- `apps/template/sdk/include/sys/app.hpp`
+- `apps/template/sdk/include/sys/device.h`
+- `apps/template/sdk/include/sys/event.h`
+- `apps/template/sdk/include/sys/init.h`
+- `apps/template/sdk/include/sys/ioctl.h`
+- `apps/template/sdk/include/sys/ipc.h`
+- `apps/template/sdk/include/sys/spsc.h`
+- `apps/template/sdk/include/unistd.h`
+
+The shared toolchain definitions are in `boards/common/toolchain.mk`.
