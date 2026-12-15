@@ -3,7 +3,7 @@
  * @brief Freestanding memory and string manipulation primitives for KokoOS.
  */
 
-#include "config_defaults.h"
+#include "os_config.h"
 #include "string.h"
 #include <stdint.h>
 

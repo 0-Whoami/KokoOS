@@ -1,228 +1,90 @@
 # Build system and configuration
 
-The root `Makefile` turns board settings and compile-time configuration into
-kernel, OS, application, test, and analysis products. Normal builds use GNU
-Make and a C/C++ toolchain; Python is used only by selected tools and the
-documentation website builder.
-
-The build has one configuration source of truth: `CONFIG_KEYS`. The Makefile
-writes the selected values to `build/<target>/config_include/config.h`.
-Sources include that file through the appropriate include group.
+The root `Makefile` orchestrates target selection, `config.h` generation,
+independent `kernel/Makefile` builds, explicitly selected OS/driver/fs/lib
+objects, and app-owned Makefiles (`apps/<name>/Makefile`).
 
 ## Build model
 
-The build proceeds in these stages:
-
-1. Select a target and load `boards/<target>/config.mk`.
-2. Resolve tools, flags, source lists, and configuration keys.
-3. Generate `config.h` if its contents changed.
-4. Compile host HAL, kernel, OS, init, and application sources.
-5. Archive kernel and OS libraries.
-6. Link the target executable with app archives in a whole-archive group.
-7. Generate or run selected test, benchmark, analysis, and documentation
-   outputs.
-
-The root Makefile uses separate include groups:
+1. Select `TARGET` (`host` or `armv7em_qemu`) and `BUILD` (`debug` or `release`),
+   loading `boards/<target>/config.mk` and `boards/common/toolchain.mk`.
+2. Validate `KERNEL_MODULES`, `OS_SERVICES`, `DRIVERS`, `FILESYSTEMS`, `LIBS`,
+   and `APPS` before recipes (unknown or duplicate names fail immediately).
+3. Generate `build/<target>/<build>/config_include/config.h` from `CONFIG_KEYS`.
+4. Invoke `make -C kernel` to build `libkernel.a` from `kernel/src/`,
+   `kernel/arch/`, and selected `kernel/modules/`.
+5. Compile only selected `os/`, `drivers/`, `fs/`, `lib/`, and `boards/` `.c`
+   files (unselected components are never compiled or linked).
+6. Build each selected app via `make -C apps/<name>` into `app_<name>.o`.
+7. Link `$(OUT_BIN)` directly without `--whole-archive` or symbol rewriting.
 
 | Source group | Include paths |
 |---|---|
-| Host HAL | generated config directory only |
-| Kernel | generated config directory and `kernel/include/` |
-| OS, init, drivers, libc, apps | generated config, `kernel/include/`, and `usr/include/` |
-
-The split prevents kernel code from depending on OS or application headers.
-The OS and app layers can use both kernel interfaces and public KokoOS APIs.
+| Host HAL / `drivers/tty_host.c` | generated config directory |
+| Kernel (`kernel/`) | generated config directory and `kernel/include/` |
+| OS (`os/`) | generated config, `kernel/include/`, `include/`, optional `include/posix/` |
+| Drivers, FS, Libs, Apps | generated config, `include/`, optional `include/posix/` |
 
 ## Targets and variables
 
-The target is selected by `TARGET`. The default is `host`. `ARCH=arm` maps to
-`TARGET=armv7em_qemu`.
-
-| Variable | Default | Effect |
+| Variable | Default | Valid values / effect |
 |---|---|---|
-| `TARGET` | `host` | Loads `boards/<target>/config.mk` |
-| `ARCH` | unset | `ARCH=arm` selects `armv7em_qemu` |
-| `TOOLCHAIN` | `gcc` | Selects GCC or Clang/LLVM tool definitions |
-| `WITH_EXAMPLE` | `0` | Includes `apps/example/` when set to 1 |
-| `APPS` | unset | Explicit app selection overrides `WITH_EXAMPLE` |
-| `OPT_LEVEL` | `-O2` host, `-Os` ARM | Optimization flags |
-| `ENABLE_LTO` | `0` | Enables link-time optimization |
+| `TARGET` | `host` | `host`, `armv7em_qemu` (`ARCH=arm` alias) |
+| `BUILD` | `debug` | `debug` (`BUILD_DEBUG=1`), `release` (`BUILD_DEBUG=0`) |
+| `TOOLCHAIN` | `gcc` | `gcc`, `clang` |
+| `APPS` | empty | Space-separated app directories under `apps/` |
+| `KERNEL_MODULES` | empty | `sync`, `dyn_task`, `join`, `task_errno`, `stack_guard`, `periodic_tick` |
+| `OS_SERVICES` | empty | `app_hooks`, `sleep_hooks`, `events`, `app_spawn`, `posix` |
+| `DRIVERS` | empty | `tty` |
+| `FILESYSTEMS` | empty | `devfs` |
+| `LIBS` | empty | `libc` |
+| `ENABLE_LTO` | `0` | Enables `-flto` when `1` |
 
-The host board sets:
-
-```text
-CPU_ARCH=host
-CROSS_COMPILE=
-LLVM_TRIPLE=
-```
-
-The ARM board sets:
-
-```text
-CPU_ARCH=arm/armv7em
-CROSS_COMPILE=arm-none-eabi-
-LLVM_TRIPLE=armv7em-none-eabihf
-```
-
-The selected toolchain supplies `CC`, `CXX`, `AS`, `AR`, `NM`, `OBJCOPY`,
-and `SIZE`. The ARM board also supplies Cortex-M4 CPU flags and the memory
-linker script.
+Prerequisites: `OS_SERVICES=events` requires `app_hooks`; `OS_SERVICES=posix`
+requires `KERNEL_MODULES` to include `sync`, `dyn_task`, and `join`.
 
 ## Primary targets
 
 | Target | Behavior |
 |---|---|
-| `make`, `make all` | Build kernel and OS archives, init, apps, output image, and compile commands |
-| `make run` | Build and run the host executable; rejected for ARM |
-| `make test` | Build and run kernel tests on host |
-| `make bench` | Build and run the kernel benchmark on host |
-| `make qemu` | Build and boot the ARM image in QEMU |
-| `make qemu-debug` | Start QEMU with GDB on TCP port 1234 |
-| `make sync-sdk` | Replace standalone SDK headers from kernel and public headers |
-| `make check-sdk` | Reject stale or mismatched SDK headers |
-| `make new-app NAME=<name>` | Create an app directory using the example app's build setup |
-| `make size` | Report section sizes for libraries, init, and linked image |
-| `make clean` | Remove build output and compile commands |
-
-The host-only targets fail explicitly when `CPU_ARCH` is not `host`. The ARM
-targets fail explicitly when the selected architecture is not ARM.
-
-## Configuration generation
-
-Board files use GNU Make `?=` assignments. A command-line value overrides a
-board default:
-
-```sh
-make run MAX_TASKS=16 MAX_DYNAMIC_TASKS=0 ENABLE_SLEEP_HOOKS=0
-```
-
-The Makefile writes every `CONFIG_KEYS` entry to `config.h`. It writes a
-temporary file and replaces the output only if contents changed. This avoids
-unnecessary recompilation.
-
-When `config.h` is absent, `kernel/include/config_defaults.h` supplies
-fallback values. The headers also contain `_Static_assert` checks for ranges
-and incompatible combinations.
-
-The configuration is compile-time:
-
-- `#if` branches remove unused arrays and functions;
-- arrays and queues use configured sizes;
-- architecture frame layout changes with FPU and MPU flags;
-- no runtime configuration table is consulted.
+| `make firmware` (`make`, `make all`) | Build kernel, selected components, selected apps, and output binary |
+| `make components-list` | Print valid and currently selected components |
+| `make components-build` | Build `libkernel.a` and selected component objects |
+| `make apps-list` | List apps under `apps/` with ready/selected status |
+| `make apps-build` | Build selected `APPS` |
+| `make run` | Build and execute `build/host/<build>/os` |
+| `make test` | Run standalone `kernel/` tests, firmware C/C++ integration tests, and Python unit tests |
+| `make qemu`, `make qemu-debug` | Run ARM ELF in QEMU (`TARGET=armv7em_qemu`) |
+| `make size` | Print ELF and component section sizes |
+| `make check-boundaries` | Verify forbidden include boundaries across layers |
+| `make clean`, `make rebuild` | Remove `build/` or perform clean sequential rebuild |
 
 ## Configuration keys
 
-The following keys are generated from `CONFIG_KEYS`.
+`CONFIG_KEYS` generates `config.h` for kernel defaults
+(`kernel/include/kernel_config.h`) and OS/public defaults
+(`include/os_config.h`):
 
-| Key | Host default | ARM default | Constraint or effect |
+| Key | Host default | ARM default | Purpose |
 |---|---:|---:|---|
-| `TARGET_HOST` | 1 | 0 | Selects host HAL and host I/O |
-| `TARGET_ARMV7EM` | 0 | 1 | Selects ARMv7E-M implementation |
-| `TICK_HZ` | 1000 | 1000 | At least 1; host maximum 1,000,000,000 |
-| `MAX_TASKS` | 32 | 16 | 2-254; slot 0 is idle |
-| `MAX_DYNAMIC_TASKS` | 8 | 4 | 0 to `MAX_TASKS-1` |
-| `MAX_PRIORITIES` | 32 | 32 | 2-32 |
-| `MAX_FILES` | 16 | 16 | At least 0; zero omits the descriptor table |
-| `DEFAULT_STACK_SIZE` | 65536 | 2048 | At least 512 bytes |
-| `IDLE_STACK_SIZE` | 8192 | 512 | At least 256 bytes |
-| `SCHED_ROUND_ROBIN` | 1 | 1 | Enables equal-priority rotation |
-| `SCHED_RR_TICKS` | 1 | 1 | At least 1 |
-| `MUTEX_PRIORITY_INHERIT` | 1 | 1 | Adds base-priority inheritance state |
-| `ENABLE_APP_HOOKS` | 1 | 1 | Enables app init, exit, and event hooks |
-| `ENABLE_SLEEP_HOOKS` | 1 | 1 | Enables pre/post idle hooks |
-| `ENABLE_EVENTS` | 1 | 1 | Enables app event dispatch |
-| `ENABLE_PRINTF_64` | 1 | 0 | Enables 64-bit numeric formatting |
-| `PRINTF_BUF_SIZE` | 256 | 64 | At least 16 bytes |
-| `ENABLE_TASK_JOIN` | 1 | 1 | Zero makes join return `ENOSYS` |
-| `ENABLE_TASK_ERRNO` | 1 | 1 | Zero uses shared errno |
-| `ENABLE_CONDVAR` | 1 | 1 | Zero removes condition variables |
-| `ENABLE_STACK_GUARD` | 0 | 0 | Enables canary checks |
-| `MAX_SPAWN_SLOTS` | 4 | 4 | At least 0 |
-| `ENABLE_FD_ACCESS_CHECK` | 0 | 0 | Stores open flags and checks access |
-| `CRC32_FAST` | 0 | 0 | 0 bit loop, 1 nibble table, 2 byte table |
-| `HAS_FPU` | 0 | 1 | Changes ARM frame layout and FPU state |
-| `HAS_MPU` | 0 | 0 | Enables ARM MPU guard; incompatible with host |
-| `HAS_DMA` | 0 | 0 | Selects `arch_accel_copy()` |
-| `HAS_DSP` | 0 | 1 | Selects ARM `smlad` dot product |
-| `HAS_CRC` | 0 | 0 | Selects `arch_accel_crc32()` |
-| `KERNEL_IRQ_PRIO` | `0x80` | `0x80` | `0x10`-`0xE0`, 16-byte aligned |
-
-The table is a build-time contract. `config_defaults.h` contains the fallback
-definitions and compile-time assertions. The board files provide the selected
-defaults.
-
-### Memory impact
-
-The key memory effects are:
-
-- `MAX_TASKS` sizes `task_slots[]` and, when <=32, the free-slot bitmap;
-- `MAX_DYNAMIC_TASKS` sizes the dynamic TCB and default-stack arrays;
-- `MAX_PRIORITIES` sizes ready queue endpoints;
-- `IDLE_STACK_SIZE` sizes the idle stack;
-- `DEFAULT_STACK_SIZE` sizes each pooled default stack;
-- `MAX_FILES` sizes the descriptor table;
-- `MAX_SPAWN_SLOTS` sizes argument handoff records;
-- `ENABLE_TASK_JOIN` adds joiner and exit-value state to each TCB;
-- `ENABLE_TASK_ERRNO` adds per-task errno storage;
-- `MUTEX_PRIORITY_INHERIT` adds base-priority storage;
-- `HAS_MPU` changes stack alignment and adds MPU setup;
-- `HAS_FPU` changes task frame size;
-- `CRC32_FAST` selects a 64-byte or 1 KiB read-only table.
-
-The build does not report a complete RAM total automatically. Linker map and
-size output are required to determine the final image layout.
-
-## Application discovery
-
-Application directories are discovered under `apps/*/`. `example` is
-excluded unless `WITH_EXAMPLE=1`. `APPS` replaces discovery with an explicit
-selection.
-
-An app is built only if it contains one of:
-
-1. `Makefile`;
-2. `build.sh`;
-3. `build.py`.
-
-The Makefile checks in that order. A directory without a build script is
-reported as skipped.
-
-The root Makefile exports these variables to app build scripts:
-
-- tool variables: `TARGET_CC`, `TARGET_CXX`, `TARGET_AS`, `TARGET_AR`,
-  `TARGET_NM`, `TARGET_OBJCOPY`, `TARGET_SIZE`;
-- flag variables: `TARGET_CFLAGS`, `TARGET_CXXFLAGS`, `TARGET_ASFLAGS`,
-  `SDK_FLAGS`;
-- output variables: `APP_OUT`, `APP_ARCHIVE`, `APP_NAME`, `STANDALONE=0`.
-
-The app archive is linked with `--whole-archive`. This preserves linker
-sections that contain app descriptors and hooks. The build also renames a
-global `main` symbol to `app_<name>_main`, preventing multiple app archives
-from defining the same symbol.
-
-## SDK synchronization
-
-`make sync-sdk` is supported only for host builds. It replaces
-`apps/example/sdk/include/` with:
-
-- `kernel/include/` headers;
-- `usr/include/` headers;
-- generated `config.h`.
-
-`make check-sdk` rejects:
-
-- extra SDK headers;
-- missing SDK headers;
-- mismatched header content.
-
-The SDK is a copy, not a second source of truth. Update the real headers and
-run `make sync-sdk`.
-
-## Documentation
-
-`make docs` runs Doxygen and writes `build/docs/html/index.html`. The
-documentation website is generated separately by `web/build.py`.
+| `TARGET_HOST` / `TARGET_ARMV7EM` | 1 / 0 | 0 / 1 | Mutually exclusive target architecture |
+| `BUILD_DEBUG` | 1 (debug) | 1 (debug) | Enables `KERNEL_ASSERT()` in debug builds |
+| `COUNTER_HZ` | 1000000 | 25000000 | Monotonic counter frequency in Hz |
+| `ENABLE_PERIODIC_TICK` | 0 | 0 | `0` = tickless one-shot default; `1` = periodic SysTick |
+| `MAX_TASKS` | 32 | 16 | Task slots (`2..254`, slot 0 is idle) |
+| `MAX_PRIORITIES` | 32 | 32 | Priority levels (`2..32`) |
+| `DEFAULT_STACK_SIZE` | 65536 | 2048 | Default stack bytes (`>= 512`, `TASK_STACK_ALIGN`-aligned) |
+| `IDLE_STACK_SIZE` | 8192 | 512 | Idle stack bytes (`>= 256`, `TASK_STACK_ALIGN`-aligned) |
+| `ENABLE_SYNC` / `MUTEX_PRIORITY_INHERIT` / `ENABLE_CONDVAR` | 0 | 0 | Enabled when `KERNEL_MODULES` contains `sync` |
+| `ENABLE_DYN_TASK` | 0 | 0 | Enabled when `KERNEL_MODULES` contains `dyn_task` |
+| `ENABLE_TASK_JOIN` | 0 | 0 | Enabled when `KERNEL_MODULES` contains `join` |
+| `ENABLE_TASK_ERRNO` | 0 | 0 | Enabled when `KERNEL_MODULES` contains `task_errno` |
+| `ENABLE_STACK_GUARD` | 0 | 0 | Enabled when `KERNEL_MODULES` contains `stack_guard` |
+| `ENABLE_APP_HOOKS`, `ENABLE_SLEEP_HOOKS`, `ENABLE_EVENTS`, `ENABLE_APP_SPAWN`, `ENABLE_POSIX` | 0 | 0 | Controlled by `OS_SERVICES` |
+| `ENABLE_DEVFS`, `MAX_FILES`, `ENABLE_FD_ACCESS_CHECK` | 0 | 0 | Controlled by `FILESYSTEMS=devfs` |
+| `ENABLE_LIBC`, `ENABLE_PRINTF_64`, `PRINTF_BUF_SIZE` | 0 / 1 / 256 | 0 / 0 / 64 | Controlled by `LIBS=libc` |
+| `HAS_FPU`, `HAS_MPU`, `HAS_DMA`, `HAS_DSP`, `HAS_CRC` | 0 | 1/0/0/1/0 | Hardware capabilities |
+| `KERNEL_IRQ_PRIO` | `0x80` | `0x80` | ARM `BASEPRI` critical-section threshold |
 
 **Previous:** [Architecture and boot flow](../internals/Architecture.md) |
 **Next:** [Application development](../guide/App-Development.md)

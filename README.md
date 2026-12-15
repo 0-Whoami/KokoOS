@@ -3,7 +3,8 @@
 ![KokoOS mascot](web/assets/mascot_body.svg)
 
 KokoOS is a small [RTOS](./docs/glossary.md#rtos) with fixed task storage,
-priority scheduling, device I/O, and POSIX-style thread interfaces.
+priority tickless deadline scheduling, device I/O, and optional POSIX
+compatibility.
 
 [Documentation](./docs/README.md) ·
 [Glossary](./docs/glossary.md) ·
@@ -57,10 +58,10 @@ and `make qemu`.
 
 | Area | Sources | Documentation |
 |---|---|---|
-| Boot and applications | `init/`, `apps/` | [Getting started](./docs/guide/Getting-Started.md) |
-| System architecture | `kernel/`, `init/`, `boards/` | [Architecture and boot flow](./docs/internals/Architecture.md) |
+| Boot and applications | `os/`, `apps/` | [Getting started](./docs/guide/Getting-Started.md) |
+| System architecture | `kernel/`, `os/`, `boards/` | [Architecture and boot flow](./docs/internals/Architecture.md) |
 | Build and configuration | `Makefile`, `boards/` | [Build system and configuration](./docs/reference/Build-and-Config.md) |
-| Application APIs | `usr/include/sys/app.h`, `apps/` | [Application development](./docs/guide/App-Development.md) |
+| Application APIs | `include/app.h`, `apps/` | [Application development](./docs/guide/App-Development.md) |
 | Devices and libc | `fs/`, `drivers/`, `lib/libc/` | [OS APIs and drivers](./docs/reference/OS-API-Reference.md) |
 | Porting and acceleration | `kernel/arch/`, `boards/` | [Porting and hardware acceleration](./docs/internals/Porting-and-Hardware-Accel.md) |
 | Source reading path | Repository-wide | [Codebase reading guide](./docs/guide/Reading-Guide.md) |

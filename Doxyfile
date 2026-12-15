@@ -1,7 +1,7 @@
 # Doxyfile for KokoOS
 
 PROJECT_NAME           = "KokoOS"
-PROJECT_BRIEF          = "Minimal, deterministic Unix/Linux-style RTOS"
+PROJECT_BRIEF          = "Minimal, deterministic freestanding RTOS"
 OUTPUT_DIRECTORY       = build/docs
 CREATE_SUBDIRS         = NO
 
@@ -17,14 +17,13 @@ EXTRACT_LOCAL_CLASSES  = YES
 EXTRACT_ANON_NSPACES   = YES
 
 INPUT                  = kernel \
-                         usr \
+                         os \
+                         include \
                          lib \
                          fs \
                          drivers \
-                         init \
                          boards \
                          apps/example/src \
-                         apps/example/sdk/standalone.c \
                          apps/example/tests
 
 RECURSIVE              = YES
@@ -38,22 +37,30 @@ ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = NO
 INCLUDE_PATH           = kernel/include \
-                         usr/include \
-                         build/host/config_include
+                         include \
+                         include/posix \
+                         build/host/debug/config_include
 PREDEFINED             = __attribute__(x)= \
                          __typeof__(x)=int \
                          _Noreturn= \
                          restrict= \
                          TARGET_HOST=0 \
                          TARGET_ARMV7EM=1 \
+                         ENABLE_SYNC=1 \
                          ENABLE_CONDVAR=1 \
-                         ENABLE_APP_HOOKS=1 \
-                         ENABLE_SLEEP_HOOKS=1 \
-                         ENABLE_EVENTS=1 \
+                         ENABLE_DYN_TASK=1 \
                          ENABLE_TASK_JOIN=1 \
                          ENABLE_TASK_ERRNO=1 \
                          ENABLE_STACK_GUARD=1 \
+                         ENABLE_PERIODIC_TICK=0 \
                          MUTEX_PRIORITY_INHERIT=1 \
+                         ENABLE_APP_HOOKS=1 \
+                         ENABLE_SLEEP_HOOKS=1 \
+                         ENABLE_EVENTS=1 \
+                         ENABLE_APP_SPAWN=1 \
+                         ENABLE_POSIX=1 \
+                         ENABLE_DEVFS=1 \
+                         ENABLE_LIBC=1 \
                          ENABLE_PRINTF_64=1 \
                          ENABLE_FD_ACCESS_CHECK=1 \
                          HAS_FPU=1 \

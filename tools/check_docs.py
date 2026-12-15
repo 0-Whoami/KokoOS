@@ -12,15 +12,15 @@ from urllib.parse import unquote, urlsplit
 
 SOURCE_ROOTS = (
     "kernel/src",
+    "kernel/modules",
     "kernel/include",
     "kernel/arch",
-    "init",
+    "os",
     "fs",
     "drivers",
     "lib",
-    "usr/include",
+    "include",
     "boards",
-    "apps/example/sdk",
 )
 SOURCE_SUFFIXES = {
     ".c",

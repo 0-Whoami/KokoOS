@@ -1,9 +1,9 @@
 # Application development
 
 KokoOS applications are ordinary C or C++ entry functions combined with
-compile-time registration macros. The macros produce a descriptor, a task
-control block, and a stack. The linker collects those objects into sections
-that `init/main.c` discovers at boot.
+compile-time registration macros. The macros produce a descriptor, opaque task
+control storage (`task_storage_t`), and a stack. The linker collects those objects
+into sections that `os/boot.c` discovers at boot.
 
 The registration model avoids a runtime app registry and avoids dynamic
 allocation. It also makes an application's memory requirements visible at
@@ -21,13 +21,13 @@ The entry is not a process. It runs inside a KokoOS task and shares the
 system address space with every other application. The descriptor supplies
 the name, function, static storage, priority, roles, and flags.
 
-`app_entry_t` is declared in `usr/include/sys/app.h`:
+`app_entry_t` is declared in `include/app.h`:
 
 | Field | Type | Purpose |
 |---|---|---|
 | `name` | `const char *` | Unique lookup name |
 | `entry` | `int (*)(int, char **)` | Entry function; null identifies a service descriptor |
-| `tcb` | `task_t *` | Static TCB in `.bss.app_tcbs` |
+| `tcb` | `task_storage_t *` | Opaque static task storage in `.bss.app_tcbs` |
 | `stack` | `void *` | Static stack in `.bss.app_stacks` |
 | `stack_size` | `uint32_t` | Stack capacity in bytes |
 | `roles` | `uint8_t` | Launch and classification bits |
@@ -253,35 +253,24 @@ from scheduler and pthread APIs. Callers must not treat every failure as
 
 ## Build modes
 
-The example app supports integrated and standalone builds:
-
-- Integrated mode (`STANDALONE=0`) uses the root Makefile, target compiler,
-  and KokoOS headers. The app archive is linked into the OS image.
-- Standalone mode (`STANDALONE=1`) uses the host compiler and
-  `apps/example/sdk/standalone.c`.
-
-The standalone runtime is a compatibility layer, not the kernel. It uses
-host `ucontext_t`, host allocation, and the host C library to run registered
-entries and hooks. It implements matching synchronization ABI layouts and
-discovers the same linker sections.
+Apps use their own `Makefile` (`apps/<name>/Makefile`) to compile sources and
+produce a single relocatable object (`app_<name>.o`) linked directly into the
+KokoOS firmware image without `--whole-archive` or symbol rewriting.
 
 Use:
 
 ```sh
-make -C apps/example run
-make -C apps/example test
-make run WITH_EXAMPLE=1
+make run APPS=example \
+  KERNEL_MODULES="sync dyn_task join" \
+  OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+  DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+make test
 ```
-
-The integrated build renames an app's global `main` symbol to prevent multiple
-applications from colliding. Applications should use `APP_DEFINE()` instead
-of relying on a global `main`.
 
 ## C++ wrappers
 
-`usr/include/sys/app.hpp` provides non-polymorphic wrappers for mutexes,
-condition variables, files, SPSC queues, and event flags. They are thin
-owners over the C structures and do not add a runtime object system.
+`include/app.hpp` provides non-polymorphic C++23 wrappers for mutexes,
+condition variables, files (`io_open` / `io_close`), SPSC queues, and event flags.
 
 `os::File` is move-only and stores one descriptor. `os::MutexGuard` releases
 the mutex on scope exit. The wrappers preserve the underlying C API's error

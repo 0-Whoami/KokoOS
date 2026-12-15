@@ -55,7 +55,7 @@ INSERT AFTER .data;
 
 SECTIONS
 {
-    .bss.app_tcbs (NOLOAD) : ALIGN(8) {
+    .bss.app_tcbs (NOLOAD) : ALIGN(16) {
         __start_app_tcbs = .;
         KEEP(*(.bss.app_tcbs))
         __stop_app_tcbs = .;

@@ -16,15 +16,16 @@ claims.
    reset, initcalls, linker registration, memory ownership, and runtime
    execution.
 3. [Build system and configuration](./reference/Build-and-Config.md) — targets,
-   configuration generation, app discovery, SDK synchronization, and
-   analysis tools.
+   component selection, configuration generation, app orchestration, and
+   boundary checks.
 4. [Application development](./guide/App-Development.md) — descriptors,
-   registration macros, roles, hooks, boot startup, spawning, and build modes.
+   registration macros, roles, hooks, boot startup, spawning, and native APIs.
 5. [OS APIs and drivers](./reference/OS-API-Reference.md) — descriptors,
-   device callbacks, ioctl, libc, threads, synchronization, and IPC.
+   device callbacks, ioctl, libc, synchronization, IPC, and optional POSIX
+   compatibility.
 6. [Porting and hardware acceleration](./internals/Porting-and-Hardware-Accel.md)
-   — architecture contracts, startup, linker requirements, stack protection,
-   and accelerator selection.
+   — architecture contracts, startup, timer porting, stack protection, and
+   accelerator selection.
 7. [Codebase reading guide](./guide/Reading-Guide.md) — dependency-aware source
    traversal with checkpoints.
 
@@ -50,19 +51,18 @@ The `kernel/` submodule has standalone documentation:
 - [Scheduler and synchronization](../kernel/docs/scheduler-and-sync.md)
 - [Architecture porting](../kernel/docs/arch-porting.md)
 
-The parent architecture chapter covers system-wide boot and OS boundaries.
-The kernel chapters focus on scheduler objects and CPU backend contracts.
-
 ## Conventions
 
 - Priority zero is highest. `MAX_PRIORITIES - 1` is reserved for idle.
-- Scheduler and thread APIs return zero on success and positive errno values
-  on failure.
-- POSIX-style I/O APIs return `-1` and set positive `errno`.
-- Driver callbacks return a non-negative result or negative `-errno`.
+- Native kernel status codes (`K_OK`, `K_EINVAL`, etc.) and OS status codes
+  (`OS_OK`, `OS_EINVAL`, etc.) are positive integers; OS I/O functions return
+  `>= 0` on success or negative `-OS_E*` on failure.
+- Optional POSIX compatibility wrappers (`OS_SERVICES=posix`) return `-1` and
+  set positive `errno` for POSIX I/O, or return positive `errno` for
+  `pthread_*` macros.
 - Linker ranges are half-open: start is included and stop is excluded.
-- Configuration values are compile-time constants. Optional behavior can
-  add fields, storage, or functions.
+- Configuration values and component lists (`KERNEL_MODULES`, `OS_SERVICES`,
+  `DRIVERS`, `FILESYSTEMS`, `LIBS`) are selected at compile time.
 
 The definitions for technical terms are collected in the
 [glossary](./glossary.md#glossary).
@@ -73,36 +73,15 @@ The main source areas are:
 
 | Area | Sources |
 |---|---|
-| Boot and app lifecycle | `init/main.c`, `usr/include/sys/app.h` |
-| Kernel scheduler | `kernel/src/sched.c`, `kernel/include/sched.h` |
-| Threads and synchronization | `kernel/src/pthread.c`, `kernel/include/pthread.h` |
-| Architecture backends | `kernel/arch/host/`, `kernel/arch/arm/armv7em/` |
-| Device I/O | `fs/file.c`, `drivers/`, `usr/include/sys/device.h` |
-| Freestanding library | `lib/libc/`, `usr/include/stdio.h`, `usr/include/string.h` |
-| Build and board configuration | `Makefile`, `boards/` |
+| Boot and OS composition | `os/boot.c`, `os/os_internal.h`, `os/os_sync.c`, `os/app_runtime.c` |
+| Optional POSIX compatibility | `os/posix/posix_pthread.c`, `os/posix/posix_io.c` |
+| Kernel core | `kernel/src/sched.c`, `kernel/src/sched_internal.h` |
+| Kernel optional modules | `kernel/modules/sync.c`, `kernel/modules/dyn_task.c`, `kernel/modules/task_join.c`, `kernel/modules/task_errno.c`, `kernel/modules/stack_guard.c`, `kernel/modules/periodic_tick.c` |
+| Kernel contracts | `kernel/include/arch.h`, `kernel/include/accel.h`, `kernel/include/kernel_config.h`, `kernel/include/kernel_debug.h`, `kernel/include/kernel_status.h`, `kernel/include/kernel_sync.h`, `kernel/include/sched.h` |
+| Architecture backends | `kernel/arch/host/arch.c`, `kernel/arch/host/host_test_hooks.h`, `kernel/arch/arm/armv7em/arch.c`, `kernel/arch/arm/armv7em/arch_inline.h`, `kernel/arch/arm/armv7em/context.S` |
+| Board targets | `boards/common/toolchain.mk`, `boards/host/config.mk`, `boards/host/sections.ld`, `boards/armv7em_qemu/config.mk`, `boards/armv7em_qemu/memory.ld`, `boards/armv7em_qemu/startup.c`, `boards/armv7em_qemu/timer.c` |
+| Device I/O and drivers | `fs/file.c`, `drivers/tty.c`, `drivers/tty_host.c`, `drivers/tty_host.h` |
+| Freestanding library | `lib/libc/stdio.c`, `lib/libc/stdlib.c`, `lib/libc/string.c` |
+| Public SDK headers | `include/app.h`, `include/app.hpp`, `include/device.h`, `include/event.h`, `include/init.h`, `include/io.h`, `include/ioctl.h`, `include/ipc.h`, `include/os_config.h`, `include/spsc.h`, `include/status.h`, `include/stdio.h`, `include/stdlib.h`, `include/string.h`, `include/sync.h`, `include/task.h` |
+| Optional POSIX headers | `include/posix/errno.h`, `include/posix/fcntl.h`, `include/posix/pthread.h`, `include/posix/unistd.h` |
 | Example application | `apps/example/` |
-
-The standalone SDK mirrors these public headers:
-
-- `apps/example/sdk/include/accel.h`
-- `apps/example/sdk/include/arch.h`
-- `apps/example/sdk/include/config.h`
-- `apps/example/sdk/include/config_defaults.h`
-- `apps/example/sdk/include/errno.h`
-- `apps/example/sdk/include/fcntl.h`
-- `apps/example/sdk/include/pthread.h`
-- `apps/example/sdk/include/sched.h`
-- `apps/example/sdk/include/stdio.h`
-- `apps/example/sdk/include/stdlib.h`
-- `apps/example/sdk/include/string.h`
-- `apps/example/sdk/include/sys/app.h`
-- `apps/example/sdk/include/sys/app.hpp`
-- `apps/example/sdk/include/sys/device.h`
-- `apps/example/sdk/include/sys/event.h`
-- `apps/example/sdk/include/sys/init.h`
-- `apps/example/sdk/include/sys/ioctl.h`
-- `apps/example/sdk/include/sys/ipc.h`
-- `apps/example/sdk/include/sys/spsc.h`
-- `apps/example/sdk/include/unistd.h`
-
-The shared toolchain definitions are in `boards/common/toolchain.mk`.

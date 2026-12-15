@@ -4,6 +4,7 @@
  */
 
 #include "config.h"
+#include "tty_host.h"
 
 #if TARGET_HOST
 #include <errno.h>

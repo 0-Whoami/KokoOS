@@ -3,10 +3,10 @@
  * @brief Minimal formatted I/O and standard output functions for KokoOS.
  */
 
-#include "config_defaults.h"
+#include "io.h"
+#include "os_config.h"
 #include "stdio.h"
 #include "string.h"
-#include "unistd.h"
 #include <stdint.h>
 
 #ifndef ENABLE_PRINTF_64
@@ -56,7 +56,7 @@ static void out_char(fmt_out_t *out, char c)
     if (out->stream_fd >= 0) {
         out->buf[out->pos++] = c;
         if (out->pos == out->cap) {
-            sys_write(out->stream_fd, out->buf, out->pos);
+            (void)io_write(out->stream_fd, out->buf, out->pos);
             out->pos = 0u;
         }
     } else if (out->buf && out->len + 1u < out->cap) {
@@ -267,7 +267,7 @@ static int fmt_core(fmt_out_t *out, const char *fmt, va_list args)
 
     if (out->stream_fd >= 0) {
         if (out->pos > 0u) {
-            sys_write(out->stream_fd, out->buf, out->pos);
+            (void)io_write(out->stream_fd, out->buf, out->pos);
             out->pos = 0u;
         }
     } else if (out->buf && out->cap > 0u) {
@@ -307,7 +307,7 @@ int os_printf(const char *fmt, ...)
         .cap       = sizeof(line),
         .pos       = 0u,
         .len       = 0u,
-        .stream_fd = STDOUT_FILENO,
+        .stream_fd = IO_STDOUT,
     };
     va_list args;
     va_start(args, fmt);
@@ -323,8 +323,8 @@ int os_puts(const char *s)
     }
     size_t len = os_strlen(s);
     if (len > 0u) {
-        sys_write(STDOUT_FILENO, s, len);
+        (void)io_write(IO_STDOUT, s, len);
     }
-    sys_write(STDOUT_FILENO, "\n", 1u);
+    (void)io_write(IO_STDOUT, "\n", 1u);
     return (int)(len + 1u);
 }

@@ -1,44 +1,22 @@
 /**
  * @file boards/armv7em_qemu/startup.c
- * @brief ARMv7E-M (Cortex-M4) reset startup, RAM initialization, and vector table.
+ * @brief ARMv7E-M (QEMU MPS2-AN386) reset startup, RAM init, and core+IRQ vector table.
  */
 
 #include <stdint.h>
 
-/** @brief Top-of-stack address (end of RAM) provided by the linker script. */
 extern uint32_t _estack;
-/** @brief Flash load address (LMA) of `.data` section initializers. */
 extern uint32_t _sidata;
-/** @brief RAM start address (VMA) of the `.data` section. */
 extern uint32_t _sdata;
-/** @brief RAM end address (VMA) of the `.data` section. */
 extern uint32_t _edata;
-/** @brief RAM start address of the zero-initialized `.bss` section. */
 extern uint32_t _sbss;
-/** @brief RAM end address of the zero-initialized `.bss` section. */
 extern uint32_t _ebss;
 
-/**
- * @brief OS initialization and scheduler entry point called after RAM setup.
- */
 void os_boot(void);
-
-/**
- * @brief Cortex-M PendSV exception handler performing deferred context switches.
- */
 void PendSV_Handler(void);
-
-/**
- * @brief Cortex-M SysTick interrupt handler advancing the OS tick counter.
- */
 void SysTick_Handler(void);
+__attribute__((weak)) void DualTimer_Handler(void);
 
-/**
- * @brief Fallback exception handler spinning in a low-power WFI loop.
- *
- * @note Traps unhandled Cortex-M core exceptions and any unexpected return
- *       from os_boot().
- */
 static void default_handler(void)
 {
     for (;;) {
@@ -46,23 +24,16 @@ static void default_handler(void)
     }
 }
 
-/**
- * @brief Cortex-M MemManage fault handler (weakly aliases default_handler loop).
- *
- * Overridden by MPU fault handling when `HAS_MPU == 1`.
- */
 __attribute__((weak)) void MemManage_Handler(void)
 {
     default_handler();
 }
 
-/**
- * @brief Hardware reset entry point initializing `.data` and `.bss` before os_boot().
- *
- * Copies `.data` initializers from Flash (`_sidata`) into RAM (`[_sdata, _edata)`),
- * zero-fills `.bss` (`[_sbss, _ebss)`), invokes os_boot(), and traps into
- * default_handler() if os_boot() ever returns.
- */
+__attribute__((weak)) void DualTimer_Handler(void)
+{
+    default_handler();
+}
+
 void Reset_Handler(void)
 {
     uint32_t *src = &_sidata;
@@ -77,16 +48,13 @@ void Reset_Handler(void)
     default_handler();
 }
 
-/**
- * @brief Cortex-M4 core exception vector table placed in `.isr_vector` at Flash base.
- */
 __attribute__((section(".isr_vector"), used))
-const void *const isr_vector[16] = {
+const void *const isr_vector[32] = {
     &_estack,
     Reset_Handler,
     default_handler, /* NMI */
     default_handler, /* HardFault */
-    MemManage_Handler, /* MemManage */
+    MemManage_Handler,
     default_handler, /* BusFault */
     default_handler, /* UsageFault */
     0, 0, 0, 0,
@@ -95,4 +63,21 @@ const void *const isr_vector[16] = {
     0,
     PendSV_Handler,
     SysTick_Handler,
+    /* External NVIC IRQs 0..15 */
+    default_handler, /* IRQ 0 */
+    default_handler, /* IRQ 1 */
+    default_handler, /* IRQ 2 */
+    default_handler, /* IRQ 3 */
+    default_handler, /* IRQ 4 */
+    default_handler, /* IRQ 5 */
+    default_handler, /* IRQ 6 */
+    default_handler, /* IRQ 7 */
+    default_handler, /* IRQ 8 */
+    default_handler, /* IRQ 9 */
+    DualTimer_Handler, /* IRQ 10: CMSDK APB Dual-Timer */
+    default_handler, /* IRQ 11 */
+    default_handler, /* IRQ 12 */
+    default_handler, /* IRQ 13 */
+    default_handler, /* IRQ 14 */
+    default_handler  /* IRQ 15 */
 };

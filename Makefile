@@ -1,246 +1,264 @@
-TARGET        ?= host
-WITH_EXAMPLE ?= 0
+TARGET          ?= host
+BUILD           ?= debug
+APPS            ?=
+KERNEL_MODULES  ?=
+OS_SERVICES     ?=
+DRIVERS         ?=
+FILESYSTEMS     ?=
+LIBS            ?=
 
 ifeq ($(ARCH),arm)
 TARGET := armv7em_qemu
 endif
 
-# --- Host OS portability (Linux, macOS, WSL/MSYS2/Git-Bash, native Windows cmd) ---
-ifeq ($(OS),Windows_NT)
-HOST_EXE_EXT := .exe
-ifneq ($(findstring sh,$(SHELL)),)
-HOST_POSIX := 1
-else
-HOST_POSIX := 0
+VALID_TARGETS     := host armv7em_qemu
+VALID_BUILDS      := debug release
+VALID_KMODS       := sync dyn_task join task_errno stack_guard periodic_tick
+VALID_OS_SERVICES := app_hooks sleep_hooks events app_spawn posix
+VALID_DRIVERS     := tty
+VALID_FILESYSTEMS := devfs
+VALID_LIBS        := libc
+
+ifeq ($(filter $(TARGET),$(VALID_TARGETS)),)
+$(error Unsupported TARGET='$(TARGET)'; valid: $(VALID_TARGETS))
 endif
-else
+ifeq ($(filter $(BUILD),$(VALID_BUILDS)),)
+$(error Unsupported BUILD='$(BUILD)'; valid: $(VALID_BUILDS))
+endif
+
+define CHECK_LIST
+$(if $(strip $(filter-out $(2),$(1))),$(error Unknown $(3): '$(filter-out $(2),$(1))'; valid: $(2)),)
+$(foreach x,$(1),$(if $(word 2,$(filter $(x),$(1))),$(error Duplicate $(3) entry: '$(x)'),))
+endef
+
+$(eval $(call CHECK_LIST,$(KERNEL_MODULES),$(VALID_KMODS),KERNEL_MODULES))
+$(eval $(call CHECK_LIST,$(OS_SERVICES),$(VALID_OS_SERVICES),OS_SERVICES))
+$(eval $(call CHECK_LIST,$(DRIVERS),$(VALID_DRIVERS),DRIVERS))
+$(eval $(call CHECK_LIST,$(FILESYSTEMS),$(VALID_FILESYSTEMS),FILESYSTEMS))
+$(eval $(call CHECK_LIST,$(LIBS),$(VALID_LIBS),LIBS))
+$(foreach a,$(APPS),$(if $(word 2,$(filter $(a),$(APPS))),$(error Duplicate APPS entry: '$(a)'),))
+$(foreach a,$(APPS),$(if $(wildcard apps/$(a)/Makefile),,$(error Selected app 'apps/$(a)' is missing or has no Makefile)))
+
+ifneq ($(filter events,$(OS_SERVICES)),)
+ifeq ($(filter app_hooks,$(OS_SERVICES)),)
+$(error OS_SERVICES=events requires app_hooks)
+endif
+endif
+
+ifneq ($(filter posix,$(OS_SERVICES)),)
+ifeq ($(filter sync,$(KERNEL_MODULES)),)
+$(error OS_SERVICES=posix requires KERNEL_MODULES+=sync)
+endif
+ifeq ($(filter dyn_task,$(KERNEL_MODULES)),)
+$(error OS_SERVICES=posix requires KERNEL_MODULES+=dyn_task)
+endif
+ifeq ($(filter join,$(KERNEL_MODULES)),)
+$(error OS_SERVICES=posix requires KERNEL_MODULES+=join)
+endif
+endif
+
 HOST_EXE_EXT :=
-HOST_POSIX   := 1
-endif
+MKDIR_P      = mkdir -p $(1)
+RM_RF        = rm -rf $(1)
+CMP_UPDATE   = cmp -s $(1) $(2) || mv $(1) $(2); rm -f $(1)
+RUN_CMD      = ./$(1)
 
-rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
-
-ifeq ($(HOST_POSIX),1)
-MKDIR_P    = mkdir -p $(1)
-RM_RF      = rm -rf $(1)
-CP_DIR     = cp -r $(1)/. $(2)/
-CP_FILE    = cp $(1) $(2)
-CMP_UPDATE = cmp -s $(1) $(2) || mv $(1) $(2); rm -f $(1)
-RUN_CMD    = ./$(1)
-else
-WINPATH    = $(subst /,\,$(patsubst %/,%,$(1)))
-MKDIR_P    = if not exist "$(call WINPATH,$(1))" mkdir "$(call WINPATH,$(1))"
-RM_RF      = $(foreach p,$(1),if exist "$(call WINPATH,$(p))" rmdir /s /q "$(call WINPATH,$(p))" &) exit /b 0
-CP_DIR     = xcopy /e /i /y /q "$(call WINPATH,$(1))" "$(call WINPATH,$(2))" >nul
-CP_FILE    = copy /y "$(call WINPATH,$(1))" "$(call WINPATH,$(2))" >nul
-CMP_UPDATE = (fc /b "$(call WINPATH,$(1))" "$(call WINPATH,$(2))" >nul 2>&1 || move /y "$(call WINPATH,$(1))" "$(call WINPATH,$(2))" >nul) & if exist "$(call WINPATH,$(1))" del /f /q "$(call WINPATH,$(1))"
-RUN_CMD    = "$(call WINPATH,$(1))"
-endif
-
-BUILD_DIR   := build/$(TARGET)
+BUILD_DIR   := build/$(TARGET)/$(BUILD)
 CFG_INC_DIR := $(BUILD_DIR)/config_include
 OBJ_DIR     := $(BUILD_DIR)/obj
-INC_FLAGS   := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/usr/include
-KRN_FLAGS   := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include
+KERNEL_DIR  := $(BUILD_DIR)/kernel
+KERNEL_LIB  := $(KERNEL_DIR)/libkernel.a
 
 include boards/$(TARGET)/config.mk
 
+BUILD_DEBUG          := $(if $(filter debug,$(BUILD)),1,0)
+ENABLE_SYNC          := $(if $(filter sync,$(KERNEL_MODULES)),1,0)
+ENABLE_DYN_TASK      := $(if $(filter dyn_task,$(KERNEL_MODULES)),1,0)
+ENABLE_TASK_JOIN     := $(if $(filter join,$(KERNEL_MODULES)),1,0)
+ENABLE_TASK_ERRNO    := $(if $(filter task_errno,$(KERNEL_MODULES)),1,0)
+ENABLE_STACK_GUARD   := $(if $(filter stack_guard,$(KERNEL_MODULES)),1,0)
+ENABLE_PERIODIC_TICK := $(if $(filter periodic_tick,$(KERNEL_MODULES)),1,0)
+ENABLE_CONDVAR       := $(ENABLE_SYNC)
+MUTEX_PRIORITY_INHERIT := $(ENABLE_SYNC)
+
+ENABLE_APP_HOOKS   := $(if $(filter app_hooks,$(OS_SERVICES)),1,0)
+ENABLE_SLEEP_HOOKS := $(if $(filter sleep_hooks,$(OS_SERVICES)),1,0)
+ENABLE_EVENTS      := $(if $(filter events,$(OS_SERVICES)),1,0)
+ENABLE_APP_SPAWN   := $(if $(filter app_spawn,$(OS_SERVICES)),1,0)
+ENABLE_POSIX       := $(if $(filter posix,$(OS_SERVICES)),1,0)
+ENABLE_DEVFS       := $(if $(filter devfs,$(FILESYSTEMS)),1,0)
+ENABLE_LIBC        := $(if $(filter libc,$(LIBS)),1,0)
+
 CONFIG_KEYS := \
-	TARGET_HOST TARGET_ARMV7EM TICK_HZ MAX_TASKS MAX_DYNAMIC_TASKS MAX_PRIORITIES MAX_FILES \
-	DEFAULT_STACK_SIZE IDLE_STACK_SIZE SCHED_ROUND_ROBIN SCHED_RR_TICKS MUTEX_PRIORITY_INHERIT \
-	ENABLE_APP_HOOKS ENABLE_SLEEP_HOOKS ENABLE_EVENTS ENABLE_PRINTF_64 PRINTF_BUF_SIZE \
-	ENABLE_TASK_JOIN ENABLE_TASK_ERRNO ENABLE_CONDVAR ENABLE_STACK_GUARD MAX_SPAWN_SLOTS \
-	ENABLE_FD_ACCESS_CHECK CRC32_FAST HAS_FPU HAS_MPU HAS_DMA HAS_DSP HAS_CRC KERNEL_IRQ_PRIO
+	TARGET_HOST TARGET_ARMV7EM BUILD_DEBUG COUNTER_HZ ENABLE_PERIODIC_TICK \
+	MAX_TASKS MAX_PRIORITIES DEFAULT_STACK_SIZE IDLE_STACK_SIZE \
+	ENABLE_SYNC MUTEX_PRIORITY_INHERIT ENABLE_CONDVAR ENABLE_DYN_TASK \
+	ENABLE_TASK_JOIN ENABLE_TASK_ERRNO ENABLE_STACK_GUARD \
+	ENABLE_APP_HOOKS ENABLE_SLEEP_HOOKS ENABLE_EVENTS ENABLE_APP_SPAWN \
+	ENABLE_POSIX ENABLE_DEVFS ENABLE_LIBC ENABLE_PRINTF_64 PRINTF_BUF_SIZE \
+	HAS_FPU HAS_MPU HAS_DMA HAS_DSP HAS_CRC KERNEL_IRQ_PRIO
 
 define CONFIG_CONTENT
 #ifndef CONFIG_H
 #define CONFIG_H
 
-/* Auto-generated compile-time constants. Do not edit by hand. */
+/* Auto-generated compile-time configuration. Do not edit by hand. */
 $(foreach k,$(CONFIG_KEYS),#define $(k) $($(k))
 )
 #endif /* CONFIG_H */
 endef
 
-# --- Sources (pure GNU Make recursion, zero `find` dependency) ---
-ARCH_SRCS   := $(wildcard kernel/arch/$(CPU_ARCH)/*.c kernel/arch/$(CPU_ARCH)/*.S kernel/arch/$(CPU_ARCH)/*.s)
-KERNEL_SRCS := $(ARCH_SRCS) $(wildcard kernel/src/*.c)
-OS_DIRS     := lib/libc fs drivers
-OS_SRCS     := $(wildcard boards/$(TARGET)/startup.c) \
-               $(foreach d,$(OS_DIRS),$(call rwildcard,$(d),*.c *.cpp *.S))
-INIT_SRC    := init/main.c
+POSIX_INC_FLAG := $(if $(filter 1,$(ENABLE_POSIX)),-I$(CURDIR)/include/posix,)
+PUB_INC_FLAGS  := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/include $(POSIX_INC_FLAG)
+OS_INC_FLAGS   := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/include $(POSIX_INC_FLAG)
 
-KERNEL_OBJS := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(KERNEL_SRCS)))
-OS_OBJS     := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(OS_SRCS)))
-INIT_OBJ    := $(OBJ_DIR)/init/main.o
-
-HAL_SRCS   := $(if $(filter host,$(CPU_ARCH)),$(ARCH_SRCS) $(filter %_host.c,$(OS_SRCS)),)
-HAL_OBJS   := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(HAL_SRCS)))
-STD_C_SRCS := $(filter-out $(HAL_SRCS),$(filter %.c,$(KERNEL_SRCS) $(OS_SRCS) $(INIT_SRC)))
-STD_C_OBJS := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(STD_C_SRCS)))
-CPP_SRCS   := $(filter %.cpp,$(OS_SRCS))
-CPP_OBJS   := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(CPP_SRCS)))
-ASM_SRCS   := $(filter %.S,$(KERNEL_SRCS) $(OS_SRCS))
-ASM_OBJS   := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(ASM_SRCS)))
-
-KERNEL_LIB := $(BUILD_DIR)/libkernel.a
-OS_LIB     := $(BUILD_DIR)/libos.a
-TEST_BIN     := $(BUILD_DIR)/test_kernel$(HOST_EXE_EXT)
-BENCH_BIN    := $(BUILD_DIR)/bench_kernel$(HOST_EXE_EXT)
-
-# --- App discovery ---
-ALL_APP_DIRS := $(patsubst apps/%/,%,$(dir $(wildcard apps/*/)))
-ifeq ($(WITH_EXAMPLE),1)
-APP_NAMES := $(ALL_APP_DIRS)
-else
-APP_NAMES := $(filter-out example,$(ALL_APP_DIRS))
+# --- Explicitly selected source lists (unused components are never compiled) ---
+BOARD_SRCS := $(wildcard boards/$(TARGET)/startup.c)
+ifneq ($(CPU_ARCH),host)
+ifeq ($(ENABLE_PERIODIC_TICK),0)
+BOARD_SRCS += boards/$(TARGET)/timer.c
 endif
-ifdef APPS
-APP_NAMES := $(APPS)
 endif
 
-BUILD_APPS   := $(foreach a,$(APP_NAMES),$(if $(wildcard apps/$(a)/Makefile apps/$(a)/build.sh apps/$(a)/build.py),$(a),))
-SKIPPED_APPS := $(filter-out $(BUILD_APPS),$(APP_NAMES))
-APP_ARCHIVES := $(foreach a,$(BUILD_APPS),$(BUILD_DIR)/apps/$(a)/libapp_$(a).a)
-
-DEPS := $(KERNEL_OBJS:.o=.d) $(OS_OBJS:.o=.d) $(INIT_OBJ:.o=.d) \
-        $(OBJ_DIR)/test_kernel.d $(OBJ_DIR)/bench_kernel.d
-
-define CC_ENTRY
-{"directory":"$(CURDIR)","command":"$(1) $(2) -c $(CURDIR)/$(3) -o $(CURDIR)/$(4)","file":"$(CURDIR)/$(3)"}
-endef
-
-COMMA := ,
-EXAMPLE_C_SRCS   := $(call rwildcard,apps/example/src,*.c)
-EXAMPLE_CPP_SRCS := $(call rwildcard,apps/example/src,*.cpp)
-EXAMPLE_BENCHMARK_C_SRCS := apps/example/benchmark/workload.c \
-                            apps/example/benchmark/ports/kokoos/benchmark_port.c
-ifeq ($(EXAMPLE_BENCHMARK),1)
-EXAMPLE_C_SRCS += $(EXAMPLE_BENCHMARK_C_SRCS)
+OS_SRCS := os/boot.c
+ifeq ($(ENABLE_SYNC),1)
+OS_SRCS += os/os_sync.c
+endif
+ifneq ($(strip $(APPS)$(filter app_hooks sleep_hooks events app_spawn,$(OS_SERVICES))),)
+OS_SRCS += os/app_runtime.c
+endif
+ifeq ($(ENABLE_POSIX),1)
+OS_SRCS += os/posix/posix_pthread.c os/posix/posix_io.c
 endif
 
-.PHONY: all test bench rtos-benchmark run qemu qemu-debug sync-sdk check-sdk new-app size docs web clean FORCE
+DRIVER_SRCS :=
+ifneq ($(filter tty,$(DRIVERS)),)
+DRIVER_SRCS += drivers/tty.c
+ifeq ($(CPU_ARCH),host)
+DRIVER_SRCS += drivers/tty_host.c
+endif
+endif
 
-all: $(OUT_BIN) compile_commands.json
+FS_SRCS :=
+ifneq ($(filter devfs,$(FILESYSTEMS)),)
+FS_SRCS += fs/file.c
+endif
+
+LIB_SRCS :=
+ifneq ($(filter libc,$(LIBS)),)
+LIB_SRCS += lib/libc/stdio.c lib/libc/stdlib.c lib/libc/string.c
+endif
+
+COMP_C_SRCS := $(BOARD_SRCS) $(OS_SRCS) $(DRIVER_SRCS) $(FS_SRCS) $(LIB_SRCS)
+COMP_OBJS   := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(COMP_C_SRCS)))
+DEPS        := $(COMP_OBJS:.o=.d)
+
+APP_OBJECTS := $(foreach a,$(APPS),$(BUILD_DIR)/apps/$(a)/app_$(a).o)
+
+.PHONY: all firmware components-list components-build apps-list apps-build test run qemu qemu-debug size check-boundaries docs web clean rebuild FORCE
+
+all: firmware
+firmware: $(OUT_BIN)
 
 FORCE:
 
-compile_commands.json: boards/$(TARGET)/config.mk Makefile FORCE
-	$(file >$@.tmp,[)
-	$(file >>$@.tmp,$(call CC_ENTRY,$(CC),$(CFLAGS) $(INC_FLAGS),$(INIT_SRC),$(INIT_OBJ)))
-	$(foreach s,$(HAL_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(HAL_CFLAGS) -I$(CURDIR)/$(CFG_INC_DIR),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
-	$(foreach s,$(filter kernel/%,$(STD_C_SRCS)),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(KRN_FLAGS),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
-	$(foreach s,$(filter-out $(INIT_SRC) kernel/%,$(STD_C_SRCS)),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS)$(if $(filter lib/libc/string.c,$(s)), $(LIBC_STR_CFLAGS)) $(INC_FLAGS),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
-	$(foreach s,$(CPP_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CXX),$(CXXFLAGS) $(INC_FLAGS),$(s),$(OBJ_DIR)/$(basename $(s)).o)))
-	$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(KRN_FLAGS),kernel/tests/test_kernel.c,$(OBJ_DIR)/kernel/tests/test_kernel.o))
-	$(foreach s,$(EXAMPLE_C_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CC),$(CFLAGS) $(INC_FLAGS) $(if $(filter 1,$(EXAMPLE_BENCHMARK)),-DEXAMPLE_BENCHMARK=1,),$(s),$(BUILD_DIR)/apps/example/$(basename $(patsubst apps/example/%,%,$(s))).o)))
-	$(foreach s,$(EXAMPLE_CPP_SRCS),$(file >>$@.tmp,$(COMMA)$(call CC_ENTRY,$(CXX),$(CXXFLAGS) $(INC_FLAGS),$(s),$(BUILD_DIR)/apps/example/$(basename $(patsubst apps/example/%,%,$(s))).o)))
-	$(file >>$@.tmp,])
-	@$(call CMP_UPDATE,$@.tmp,$@)
+components-list:
+	@printf 'TARGET:         %s (valid: %s)\n' '$(TARGET)' '$(VALID_TARGETS)'
+	@printf 'BUILD:          %s (valid: %s)\n' '$(BUILD)' '$(VALID_BUILDS)'
+	@printf 'KERNEL_MODULES: %s (valid: %s)\n' '$(if $(strip $(KERNEL_MODULES)),$(KERNEL_MODULES),(none))' '$(VALID_KMODS)'
+	@printf 'OS_SERVICES:    %s (valid: %s)\n' '$(if $(strip $(OS_SERVICES)),$(OS_SERVICES),(none))' '$(VALID_OS_SERVICES)'
+	@printf 'DRIVERS:        %s (valid: %s)\n' '$(if $(strip $(DRIVERS)),$(DRIVERS),(none))' '$(VALID_DRIVERS)'
+	@printf 'FILESYSTEMS:    %s (valid: %s)\n' '$(if $(strip $(FILESYSTEMS)),$(FILESYSTEMS),(none))' '$(VALID_FILESYSTEMS)'
+	@printf 'LIBS:           %s (valid: %s)\n' '$(if $(strip $(LIBS)),$(LIBS),(none))' '$(VALID_LIBS)'
 
-$(CFG_INC_DIR)/config.h: boards/$(TARGET)/config.mk FORCE
+apps-list:
+	@for d in apps/*/; do \
+		[ -d "$$d" ] || continue; \
+		name=$${d#apps/}; name=$${name%/}; \
+		sel=no; for s in $(APPS); do [ "$$s" = "$$name" ] && sel=yes; done; \
+		state=unfetched; [ -f "$${d}Makefile" ] && state=ready; \
+		printf '%-16s state=%-10s selected=%s\n' "$$name" "$$state" "$$sel"; \
+	done
+
+$(CFG_INC_DIR)/config.h: boards/$(TARGET)/config.mk Makefile FORCE
 	$(if $(wildcard $(CFG_INC_DIR)/.),,$(shell $(call MKDIR_P,$(CFG_INC_DIR))))$(file >$@.tmp,$(CONFIG_CONTENT))
 	@$(call CMP_UPDATE,$@.tmp,$@)
 
-# Compile rules (host HAL files see only config.h; kernel sees kernel/include; OS sees kernel + usr/include)
-ifneq ($(strip $(HAL_OBJS)),)
-$(HAL_OBJS): EXTRA_CFLAGS := $(HAL_CFLAGS) -I$(CFG_INC_DIR)
-endif
-$(filter $(OBJ_DIR)/kernel/%,$(STD_C_OBJS)): EXTRA_CFLAGS := $(CFLAGS) $(KRN_FLAGS)
-$(filter-out $(OBJ_DIR)/kernel/% $(OBJ_DIR)/lib/libc/string.o,$(STD_C_OBJS)): EXTRA_CFLAGS := $(CFLAGS) $(INC_FLAGS)
-$(OBJ_DIR)/lib/libc/string.o: EXTRA_CFLAGS := $(CFLAGS) $(LIBC_STR_CFLAGS) $(INC_FLAGS)
+.PHONY: kernel-build
+kernel-build: $(CFG_INC_DIR)/config.h
+	@$(MAKE) --no-print-directory -C kernel \
+		TARGET=$(TARGET) BUILD=$(BUILD) TOOLCHAIN=$(TOOLCHAIN) ENABLE_LTO=$(ENABLE_LTO) \
+		KERNEL_MODULES="$(KERNEL_MODULES)" \
+		OUT_DIR="$(CURDIR)/$(KERNEL_DIR)" \
+		KERNEL_CONFIG_INC="$(CURDIR)/$(CFG_INC_DIR)"
 
-$(HAL_OBJS) $(STD_C_OBJS): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
+$(KERNEL_LIB): kernel-build
+
+$(OBJ_DIR)/boards/%: EXTRA_INC := $(OS_INC_FLAGS)
+$(OBJ_DIR)/os/%: EXTRA_INC := $(OS_INC_FLAGS)
+$(OBJ_DIR)/drivers/%: EXTRA_INC := $(PUB_INC_FLAGS)
+$(OBJ_DIR)/fs/%: EXTRA_INC := $(PUB_INC_FLAGS)
+$(OBJ_DIR)/lib/%: EXTRA_INC := $(PUB_INC_FLAGS)
+
+$(OBJ_DIR)/drivers/tty_host.o: drivers/tty_host.c $(CFG_INC_DIR)/config.h
 	@$(call MKDIR_P,$(dir $@))
 	@echo "  CC  $<"
-	@$(CC) $(EXTRA_CFLAGS) -MMD -MP -c $< -o $@
+	@$(CC) $(HAL_CFLAGS) -I$(CURDIR)/$(CFG_INC_DIR) -MMD -MP -c $< -o $@
 
-$(CPP_OBJS): $(OBJ_DIR)/%.o: %.cpp $(CFG_INC_DIR)/config.h
+$(OBJ_DIR)/lib/libc/string.o: lib/libc/string.c $(CFG_INC_DIR)/config.h
 	@$(call MKDIR_P,$(dir $@))
-	@echo "  CXX $<"
-	@$(CXX) $(CXXFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
+	@echo "  CC  $<"
+	@$(CC) $(CFLAGS) $(LIBC_STR_CFLAGS) $(PUB_INC_FLAGS) -MMD -MP -c $< -o $@
 
-$(ASM_OBJS): $(OBJ_DIR)/%.o: %.S $(CFG_INC_DIR)/config.h
+$(filter-out $(OBJ_DIR)/drivers/tty_host.o $(OBJ_DIR)/lib/libc/string.o,$(COMP_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h
 	@$(call MKDIR_P,$(dir $@))
-	@echo "  AS  $<"
-	@$(AS) $(ASFLAGS) -MMD -MP $(INC_FLAGS) -c $< -o $@
+	@echo "  CC  $<"
+	@$(CC) $(CFLAGS) $(EXTRA_INC) -MMD -MP -c $< -o $@
 
-$(KERNEL_LIB): $(KERNEL_OBJS)
-	@$(call MKDIR_P,$(dir $@))
-	@$(AR) rcs $@ $^
-
-$(OS_LIB): $(OS_OBJS)
-	@$(call MKDIR_P,$(dir $@))
-	@$(AR) rcs $@ $^
+components-build: $(KERNEL_LIB) $(COMP_OBJS)
 
 define APP_RULE
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CC       := $(CC)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CXX      := $(CXX)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_AS       := $(AS)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_AR       := $(AR)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_NM       := $(NM)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_OBJCOPY  := $(OBJCOPY)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_SIZE     := $(SIZE)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CFLAGS   := $(filter-out -flto,$(CFLAGS))
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_CXXFLAGS := $(filter-out -flto,$(CXXFLAGS))
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export TARGET_ASFLAGS  := $(ASFLAGS)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export SDK_FLAGS       := $(INC_FLAGS)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export APP_OUT         := $(CURDIR)/$(BUILD_DIR)/apps/$(1)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export APP_ARCHIVE     := $(CURDIR)/$(BUILD_DIR)/apps/$(1)/libapp_$(1).a
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export APP_NAME        := $(1)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export STANDALONE      := 0
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: export APP_CFLAGS     := $(if $(and $(filter example,$(1)),$(filter 1,$(EXAMPLE_BENCHMARK))),-DEXAMPLE_BENCHMARK=1,)
-$(BUILD_DIR)/apps/$(1)/libapp_$(1).a: $(CFG_INC_DIR)/config.h \
-	$(call rwildcard,apps/$(1),*.c *.cpp *.S *.h *.hpp */Makefile */build.sh */build.py) \
-	$(call rwildcard,kernel/include,*.h) $(call rwildcard,usr/include,*.h *.hpp)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_CC       := $(CC)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_CXX      := $(CXX)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_AS       := $(AS)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_LD       := $(LD)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_CFLAGS   := $(CFLAGS)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_CXXFLAGS := $(CXXFLAGS)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_ASFLAGS  := $(ASFLAGS)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export SDK_FLAGS       := $(PUB_INC_FLAGS)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_OUT         := $(CURDIR)/$(BUILD_DIR)/apps/$(1)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_OBJECT      := $(CURDIR)/$(BUILD_DIR)/apps/$(1)/app_$(1).o
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_NAME        := $(1)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_CFLAGS      := $(if $(filter example,$(1)),$(if $(filter 1,$(EXAMPLE_BENCHMARK)),-DEXAMPLE_BENCHMARK=1,$(if $(filter 1,$(EXAMPLE_TESTS)),-DEXAMPLE_TESTS=1,)),)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: $(CFG_INC_DIR)/config.h FORCE
 	@$(call MKDIR_P,$$(dir $$@))
 	@echo "  APP  $(1)"
-	@$(if $(wildcard apps/$(1)/Makefile),$(MAKE) -s -C apps/$(1) APP_CFLAGS='$$(APP_CFLAGS)',$(if $(wildcard apps/$(1)/build.sh),bash apps/$(1)/build.sh,python3 apps/$(1)/build.py))
-	@$(OBJCOPY) --redefine-sym main=app_$(1)_main "$$@"
+	@$(MAKE) --no-print-directory -C apps/$(1)
 endef
-$(foreach a,$(BUILD_APPS),$(eval $(call APP_RULE,$(a))))
+$(foreach a,$(APPS),$(eval $(call APP_RULE,$(a))))
 
-$(BUILD_DIR)/apps/example/.benchmark-mode: FORCE
-	@$(call MKDIR_P,$(dir $@))
-	@printf '%s\n' '$(EXAMPLE_BENCHMARK)' > $@.tmp
-	@$(call CMP_UPDATE,$@.tmp,$@)
+apps-build: $(APP_OBJECTS)
 
-$(BUILD_DIR)/apps/example/libapp_example.a: $(BUILD_DIR)/apps/example/.benchmark-mode
-
-$(OUT_BIN): $(INIT_OBJ) $(OS_LIB) $(KERNEL_LIB) $(APP_ARCHIVES)
-	@$(foreach a,$(SKIPPED_APPS),echo "  SKIP apps/$(a) (no compile script)";)
+$(OUT_BIN): $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB)
 	@echo "  LD  $@"
-	@$(CC) $(LDFLAGS) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(INIT_OBJ) \
-		-Wl,--whole-archive $(APP_ARCHIVES) $(OS_LIB) -Wl,--no-whole-archive \
-		$(KERNEL_LIB) -o $@
+	@$(CC) $(LDFLAGS) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) -o $@
 ifneq ($(CPU_ARCH),host)
 	@$(OBJCOPY) -O binary $@ $(BUILD_DIR)/os.bin
 endif
 
-ifeq ($(CPU_ARCH),host)
-test: $(KERNEL_LIB) $(CFG_INC_DIR)/config.h compile_commands.json
-	@echo "  TEST $(TEST_BIN)"
-	@$(CC) $(CFLAGS) $(KRN_FLAGS) -MMD -MP -MF $(OBJ_DIR)/test_kernel.d kernel/tests/test_kernel.c \
-		$(KERNEL_LIB) $(LDFLAGS) -o $(TEST_BIN)
-	@$(call RUN_CMD,$(TEST_BIN))
-else
 test:
-	$(error "make test is only supported on host target")
-endif
+	@$(MAKE) --no-print-directory -C kernel test TARGET=host BUILD=$(BUILD) TOOLCHAIN=$(TOOLCHAIN)
+	@$(MAKE) --no-print-directory firmware TARGET=host BUILD=$(BUILD) TOOLCHAIN=$(TOOLCHAIN) \
+		APPS=example EXAMPLE_TESTS=1 \
+		KERNEL_MODULES="sync dyn_task join task_errno stack_guard" \
+		OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+		DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+	@./build/host/$(BUILD)/os > $(BUILD_DIR)/sdk_test.log && cat $(BUILD_DIR)/sdk_test.log && \
+		grep -q '\[test_sdk_c\] ALL TESTS PASSED' $(BUILD_DIR)/sdk_test.log && \
+		grep -q '\[test_sdk_cpp\] ALL TESTS PASSED' $(BUILD_DIR)/sdk_test.log
+	@$(MAKE) --no-print-directory -C apps/example test
 
-bench: $(KERNEL_LIB) $(CFG_INC_DIR)/config.h
-	@echo "  BENCH $(BENCH_BIN)"
-	@$(CC) $(CFLAGS) $(KRN_FLAGS) -MMD -MP -MF $(OBJ_DIR)/bench_kernel.d kernel/tests/bench_kernel.c \
-		$(KERNEL_LIB) $(LDFLAGS) -o $(BENCH_BIN)
-ifneq ($(CPU_ARCH),host)
-	$(error "make bench execution is only supported on host target")
-endif
-	@$(call RUN_CMD,$(BENCH_BIN))
-
-rtos-benchmark:
-	python3 apps/example/benchmark/example_benchmark.py
-
-run: all
+run: firmware
 ifneq ($(CPU_ARCH),host)
 	$(error "make run is only supported on host target")
 endif
@@ -250,81 +268,39 @@ QEMU_FLAGS := -M mps2-an386 -cpu cortex-m4 -nographic -semihosting-config enable
 
 ifeq ($(CPU_ARCH),host)
 qemu qemu-debug:
-	$(error "make $@ is only supported on ARM target (use ARCH=arm)")
+	$(error "make $@ is only supported on ARM target (use TARGET=armv7em_qemu)")
 else
-qemu: all
+qemu: firmware
 	qemu-system-arm $(QEMU_FLAGS)
 
-qemu-debug: all
+qemu-debug: firmware
 	qemu-system-arm $(QEMU_FLAGS) -S -gdb tcp::1234
 endif
 
-sync-sdk: $(CFG_INC_DIR)/config.h
-ifneq ($(CPU_ARCH),host)
-	$(error "make sync-sdk is only supported on host target")
-endif
-	@$(call RM_RF,apps/example/sdk/include)
-	@$(call MKDIR_P,apps/example/sdk/include)
-	@$(call CP_DIR,kernel/include,apps/example/sdk/include)
-	@$(call CP_DIR,usr/include,apps/example/sdk/include)
-	@$(call CP_FILE,$(CFG_INC_DIR)/config.h,apps/example/sdk/include/config.h)
-	@echo "  SDK synced -> apps/example/sdk/include"
+size: firmware
+	@$(SIZE) $(COMP_OBJS) $(KERNEL_LIB) $(APP_OBJECTS) $(OUT_BIN)
 
-SDK_SRC_KRN   := $(call rwildcard,kernel/include,*.h)
-SDK_SRC_USR   := $(call rwildcard,usr/include,*.h *.hpp)
-SDK_EXP_FILES := $(patsubst kernel/include/%,apps/example/sdk/include/%,$(SDK_SRC_KRN)) \
-                 $(patsubst usr/include/%,apps/example/sdk/include/%,$(SDK_SRC_USR))
-SDK_EXT_FILES := $(filter-out $(SDK_EXP_FILES) apps/example/sdk/include/config.h,$(call rwildcard,apps/example/sdk/include,*.h *.hpp))
-
-check-sdk:
-	$(if $(strip $(SDK_EXT_FILES)),@echo "Stale SDK headers: $(SDK_EXT_FILES) (run 'make sync-sdk')" && exit 1,)
-	@$(foreach f,$(SDK_SRC_KRN),cmp -s $(f) $(patsubst kernel/include/%,apps/example/sdk/include/%,$(f)) || { echo "SDK header mismatch: $(f) (run 'make sync-sdk')"; exit 1; };)
-	@$(foreach f,$(SDK_SRC_USR),cmp -s $(f) $(patsubst usr/include/%,apps/example/sdk/include/%,$(f)) || { echo "SDK header mismatch: $(f) (run 'make sync-sdk')"; exit 1; };)
-	@echo "  SDK OK (apps/example/sdk/include matches kernel/include + usr/include)"
-
-new-app:
-ifneq ($(origin NAME),command line)
-	$(error "Usage: make new-app NAME=<app>")
-endif
-ifeq ($(strip $(NAME)),)
-	$(error "Usage: make new-app NAME=<app>")
-endif
-ifneq ($(wildcard apps/$(NAME)/.),)
-	$(error "apps/$(NAME) already exists")
-endif
-	@$(call MKDIR_P,apps/$(NAME)/src)
-	@$(call CP_FILE,apps/example/Makefile,apps/$(NAME)/Makefile)
-	@printf '%s\n' \
-		'#include <stdio.h>' \
-		'#include <sys/app.h>' \
-		'' \
-		'static int $(subst -,_,$(NAME))_main(int argc, char **argv)' \
-		'{' \
-		'    (void)argc;' \
-		'    (void)argv;' \
-		'    printf("[$(NAME)] hello\n");' \
-		'    return 0;' \
-		'}' \
-		'' \
-		'APP_DEFINE("$(NAME)", $(subst -,_,$(NAME))_main, APP_ROLE_ONESHOT, ((MAX_PRIORITIES > 2u) ? (MAX_PRIORITIES / 2u) : 0u), DEFAULT_STACK_SIZE);' \
-		> apps/$(NAME)/src/main.c
-	@echo "  NEW  apps/$(NAME) (build with: make run APPS=$(NAME))"
-
-size: $(KERNEL_LIB) $(OS_LIB) $(INIT_OBJ)
-	@$(SIZE) $(KERNEL_LIB) $(OS_LIB) $(INIT_OBJ)
-	$(if $(wildcard $(OUT_BIN)),@$(SIZE) $(OUT_BIN),)
+check-boundaries:
+	@! grep -rnE '#include.*(usr/|os/|drivers/|fs/|lib/|include/|pthread\.h|errno\.h)' kernel/src kernel/modules kernel/include kernel/arch
+	@! grep -rnE '#include.*(kernel/|sched\.h|arch\.h|kernel_config\.h|kernel_status\.h)' include/
+	@! grep -rnE '#include.*(kernel/|sched\.h|arch\.h)' drivers/ fs/ lib/
+	@echo "  BOUNDARIES OK"
 
 docs:
 	@$(call MKDIR_P,build/docs)
 	doxygen Doxyfile
-	@echo "  DOCS -> build/docs/html/index.html"
 
 web:
 	python3 web/build.py --repo-root . --out web/dist
-	@echo "  WEB -> web/dist/index.html"
 
 clean:
 	@$(call RM_RF,build compile_commands.json)
-	@echo "  CLEAN build/"
+	@$(MAKE) --no-print-directory -C kernel clean
+
+rebuild:
+	@$(MAKE) --no-print-directory TARGET=$(TARGET) BUILD=$(BUILD) clean
+	@$(MAKE) --no-print-directory TARGET=$(TARGET) BUILD=$(BUILD) TOOLCHAIN=$(TOOLCHAIN) ENABLE_LTO=$(ENABLE_LTO) \
+		APPS="$(APPS)" KERNEL_MODULES="$(KERNEL_MODULES)" OS_SERVICES="$(OS_SERVICES)" \
+		DRIVERS="$(DRIVERS)" FILESYSTEMS="$(FILESYSTEMS)" LIBS="$(LIBS)" firmware
 
 -include $(DEPS)

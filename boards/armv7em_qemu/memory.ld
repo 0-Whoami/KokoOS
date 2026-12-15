@@ -81,7 +81,7 @@ SECTIONS
         KEEP(*(.bss.app_stacks))
         __stop_app_stacks = .;
 
-        . = ALIGN(8);
+        . = ALIGN(16);
         __start_app_tcbs = .;
         KEEP(*(.bss.app_tcbs))
         __stop_app_tcbs = .;

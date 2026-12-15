@@ -1,15 +1,15 @@
 # Architecture and boot flow
 
-KokoOS is a small [RTOS](../glossary.md#rtos) organized around three
-responsibilities: applications describe work, operating-system services
-connect those applications to devices and libraries, and the kernel manages
-tasks and CPU state. The architecture boundary keeps hardware-specific
-register access below the OS API.
+KokoOS is a small [RTOS](../glossary.md#rtos) organized around strict one-way
+boundaries: applications use the public `include/` API, operating-system
+services compose kernel facilities with drivers and filesystems, the kernel
+manages tasks and tickless deadlines, and architecture/board ports implement
+hardware-specific CPU and timer operations.
 
-The system is designed for fixed-memory embedded operation, but the same
-source supports a Linux host target. The host backend uses POSIX fibers and
-host I/O to run tests and applications. The ARMv7E-M backend uses a real
-exception frame, SysTick, PendSV, BASEPRI, and optional MPU and FPU support.
+The same kernel and OS code runs on a Linux host target (using `ucontext_t`
+fibers and `CLOCK_MONOTONIC`) and on ARMv7E-M (`armv7em_qemu`, using PendSV,
+BASEPRI, atomic `WFI`, and the CMSDK Dual-Timer in
+[`boards/armv7em_qemu/timer.c`](../../boards/armv7em_qemu/timer.c)).
 
 ## System boundaries
 
@@ -20,30 +20,39 @@ exception frame, SysTick, PendSV, BASEPRI, and optional MPU and FPU support.
   <figcaption>Dependency boundaries between applications, OS services, and CPU-specific code.</figcaption>
 </figure>
 
-The layers have these responsibilities:
-
 | Layer | Sources | Responsibilities | Dependencies |
 |---|---|---|---|
-| Applications | `apps/*/src`, `usr/include/sys/app.h` | Register entries, use OS APIs, own application state | Public OS and kernel headers |
-| Operating system | `init/`, `fs/`, `drivers/`, `lib/libc/` | Boot, app discovery, descriptors, devices, freestanding library | Kernel APIs, public headers, target HAL |
-| Kernel | `kernel/src/`, `kernel/include/` | Tasks, scheduling, synchronization, timers, errno | Architecture interface only |
-| Architecture | `kernel/arch/`, `boards/` | Contexts, interrupts, timer, startup, memory layout | CPU and board hardware |
+| Applications | `apps/*/src`, `include/app.h`, `include/app.hpp` | Register entries, use native OS APIs | Public `include/` (and optional `include/posix/`) |
+| Operating system | `os/`, `fs/`, `drivers/`, `lib/libc/` | Boot, sync adapters, app lifecycle, descriptors, devices, freestanding libc | `kernel/include/`, `include/`, target HAL |
+| Kernel | `kernel/src/`, `kernel/modules/`, `kernel/include/` | Tasks, tickless deadline queue, sync, optional modules | `kernel/include/arch.h` only |
+| Architecture & board | `kernel/arch/`, `boards/` | Contexts, IRQ lock, timer, startup, linker memory layout | CPU and board hardware |
 
-The kernel does not include application or OS headers. The OS may call kernel
-APIs, but kernel code does not depend on the application registry or device
-table. This separation lets the kernel build independently and lets the host
-backend exercise scheduler behavior without an embedded board.
+The kernel never includes `include/`, `os/`, `fs/`, `drivers/`, `lib/`, or POSIX
+headers (`check-boundaries` enforces this). Applications include only `include/`
+and never see `kernel/include/` internals (`task_t` is hidden behind opaque
+`task_storage_t`).
 
 The main integration points are:
 
-- [`init/main.c`](../../init/main.c) initializes the scheduler, runs initcalls,
-  starts application entries, and enters the scheduler.
-- [`fs/file.c`](../../fs/file.c) resolves names and descriptors to devices.
-- [`kernel/src/sched.c`](../../kernel/src/sched.c) owns task and queue state.
+- [`os/boot.c`](../../os/boot.c) (`os_internal.h`) initializes the kernel,
+  registers explicit sleep hooks (`sched_set_idle_hooks`), runs initcalls,
+  auto-starts apps, and calls `sched_start()`.
+- [`os/os_sync.c`](../../os/os_sync.c) adapts opaque `os_mutex_t` / `os_cond_t`
+  to kernel `mutex_t` / `cond_t`.
+- [`os/app_runtime.c`](../../os/app_runtime.c) provides optional `app_find()`,
+  `app_list()`, `app_spawn()`, and hook/event dispatch.
+- [`os/posix/posix_pthread.c`](../../os/posix/posix_pthread.c) and
+  [`os/posix/posix_io.c`](../../os/posix/posix_io.c) provide optional POSIX
+  compatibility (`OS_SERVICES=posix`).
+- [`fs/file.c`](../../fs/file.c) resolves `/dev/<name>` nodes and descriptors.
+- [`drivers/tty.c`](../../drivers/tty.c) (`tty_host.c`, `tty_host.h`) provides
+  the `"tty0"` console driver.
+- [`kernel/src/sched.c`](../../kernel/src/sched.c) owns core task queues and
+  the 64-bit tickless deadline queue.
 - [`kernel/arch/host/arch.c`](../../kernel/arch/host/arch.c) supplies host
-  fibers and monotonic time.
+  fibers, `CLOCK_MONOTONIC`, and fake-clock test hooks (`host_test_hooks.h`).
 - [`kernel/arch/arm/armv7em/`](../../kernel/arch/arm/armv7em/) supplies ARM
-  exception frames, context switching, timers, and interrupt locking.
+  exception frames, PendSV switching, BASEPRI locking, and atomic idle wait.
 
 ## Boot and initialization
 
@@ -56,118 +65,48 @@ The main integration points are:
 
 ### Target entry
 
-On the host, `main()` in `init/main.c` calls `os_boot()`. The host build
-therefore enters KokoOS through the same OS initialization function as the
-embedded build.
+On the host, `main()` in [`os/boot.c`](../../os/boot.c) calls `os_boot()`.
 
 On ARMv7E-M, [`boards/armv7em_qemu/startup.c`](../../boards/armv7em_qemu/startup.c)
-defines `Reset_Handler()`:
+defines `Reset_Handler()` and `isr_vector[]` (including IRQ 10 `DualTimer_Handler`):
 
-1. load `_sidata` into `_sdata` through `_edata`;
-2. zero `_sbss` through `_ebss`;
+1. copy `.data` from `_sidata` into `[_sdata, _edata)`;
+2. zero `.bss` in `[_sbss, _ebss)`;
 3. call `os_boot()`;
-4. if `os_boot()` returns, enter `default_handler()` indefinitely.
-
-The vector table places `_estack` at the initial stack pointer and
-`Reset_Handler` at reset. The startup code does not initialize a heap or
-copy the application tables; the linker has already placed those tables in
-flash and exported their boundaries.
+4. enter `default_handler()` if `os_boot()` returns.
 
 ### `os_boot()` sequence
 
-`os_boot()` runs in this order:
-
-1. `sched_init()` initializes architecture state, task slots, queues, the
-   idle task, and the tick clock.
-2. `run_init_range()` executes `.init_1`, the architecture initcall level.
-3. `run_init_range()` executes `.init_2`, the driver level.
-4. `run_init_range()` executes `.init_3`, the filesystem level.
-5. When `ENABLE_APP_HOOKS` is enabled, execute `.app_init`.
-6. Scan `.apps` and create detached static tasks for entries carrying
-   `APP_ROLE_DAEMON` or `APP_ROLE_ONESHOT`.
-7. Call `sched_start()`.
-
-The initcall runner ignores a function's return value. It only invokes non-null
-entries in the linker-defined half-open range. The same is true for
-auto-start task creation: `os_boot()` ignores the return value from
-`sched_task_create_static()`.
-
-App role bits are not a general permission system:
-
-- `APP_ROLE_DAEMON` and `APP_ROLE_ONESHOT` trigger boot startup;
-- `APP_ROLE_APP` makes an entry visible to `app_list_launchable()`;
-- `APP_ROLE_COMMAND` marks an entry as on-demand but does not gate
-  `app_spawn()`;
-- `APP_ROLE_SERVICE` describes a hook-driven entry.
-
-An entry is auto-started only if it has a function, TCB, and stack. A
-service entry normally has null task storage and is not started by this loop.
-
-### Initial task arguments and exit
-
-The `boot_entry_runner()` creates a local argument vector:
-
-```text
-argv[0] = entry->name
-argv[1] = NULL
-argc = 1
-```
-
-It calls the entry, then runs matching `.app_exit` hooks. The entry return
-value is encoded as a `void *` and passed to `sched_task_exit()`.
-
-When `app_spawn()` supplies custom arguments, `spawn_entry_runner()` copies
-the entry, argc, and argv out of a reserved `spawn_slots[]` element, clears
-the slot, invokes the entry, runs exit hooks, and returns the exit value.
-The caller owns the argument strings and vector until the task consumes them.
+1. Call `sched_init()`.
+2. When `ENABLE_SLEEP_HOOKS != 0`, call `sched_set_idle_hooks(app_notify_sleep, app_notify_wake)`.
+3. Run `.init_1`, `.init_2`, and `.init_3` initcall ranges.
+4. When `ENABLE_APP_HOOKS != 0`, execute `.app_init`.
+5. Scan `.apps` and launch entries carrying `APP_ROLE_DAEMON` or
+   `APP_ROLE_ONESHOT` (unless `APP_FLAG_NO_AUTOSTART` is set) via
+   `os_task_create_static()`.
+6. Call `sched_start()`.
 
 ## Linker registration
 
-KokoOS uses linker sections to discover functions and descriptors without a
-central runtime registry. Registration macros place objects in named input
-sections. The linker script keeps the sections and exports start and stop
-symbols.
+Registration macros emit descriptors into ELF sections kept by the board linker
+scripts (`boards/host/sections.ld` and `boards/armv7em_qemu/memory.ld`):
 
 | Section | Object | Producer | Consumer |
 |---|---|---|---|
-| `.init_1` | Architecture initcall | `INIT_CALL_1` | `os_boot()` |
-| `.init_2` | Driver initcall | `INIT_CALL_2` | `os_boot()` |
-| `.init_3` | Filesystem initcall | `INIT_CALL_3` | `os_boot()` |
+| `.init_1` | Architecture initcall | `INIT_ARCH` | `os_boot()` |
+| `.init_2` | Driver initcall | `INIT_DRIVER` | `os_boot()` |
+| `.init_3` | Filesystem initcall | `INIT_FS` | `os_boot()` |
 | `.devices` | `device_t` | `DEVICE_DEFINE*` | `device_find()` |
-| `.apps` | `app_entry_t` | `APP_DEFINE*`, `ENTRY_DEFINE*` | app lookup and boot startup |
+| `.apps` | `app_entry_t` | `APP_DEFINE*`, `ENTRY_DEFINE*`, `SERVICE_DEFINE*` | `os_boot()`, `app_*()` |
 | `.app_init` | App init callback | `APP_ON_INIT` | `os_boot()` |
-| `.app_exit` | App exit hook | `APP_ON_EXIT`, `ENTRY_ON_EXIT` | `run_exit_hooks()` |
+| `.app_exit` | App exit hook | `APP_ON_EXIT`, `ENTRY_ON_EXIT` | `os_app_run_exit_hooks()` |
 | `.app_event` | Event callback | `APP_ON_EVENT` | `app_broadcast_event()` |
 | `.app_sleep` | Sleep callback | `APP_ON_SLEEP` | `app_notify_sleep()` |
 | `.app_wake` | Wake callback | `APP_ON_WAKE` | `app_notify_wake()` |
 
-The ranges are half-open: `__start_*` is included and `__stop_*` is excluded.
-The ARM script places these tables in flash `.text`. The host script inserts
-them after `.data`. Both scripts use `KEEP()` to prevent link-time garbage
-collection from discarding registered objects.
-
-The boundary symbols are:
-
-- `__start_init_1` / `__stop_init_1`
-- `__start_init_2` / `__stop_init_2`
-- `__start_init_3` / `__stop_init_3`
-- `__start_devices` / `__stop_devices`
-- `__start_apps` / `__stop_apps`
-- `__start_app_init` / `__stop_app_init`
-- `__start_app_exit` / `__stop_app_exit`
-- `__start_app_event` / `__stop_app_event`
-- `__start_app_sleep` / `__stop_app_sleep`
-- `__start_app_wake` / `__stop_app_wake`
-
-The app TCB and stack sections are separate:
-
-- `.bss.app_tcbs` contains static TCB objects;
-- `.bss.app_stacks` contains aligned stack buffers.
-
-The ARM script keeps both inside RAM `.bss`. The host script declares both
-as `NOLOAD` sections after `.bss`. The app descriptor contains pointers to the
-matching TCB and stack, but the linker does not infer that relationship; the
-registration macro generates all three objects together.
+All components and apps link without global `--whole-archive` (`apps/` produce
+a relocatable `app_<name>.o`, and only selected OS/driver/fs/lib `.o` files enter
+the link).
 
 ## Memory ownership
 
@@ -178,114 +117,33 @@ registration macro generates all three objects together.
   <figcaption>Conceptual grouping of fixed storage; exact placement is defined by the linker scripts.</figcaption>
 </figure>
 
-KokoOS does not allocate task, descriptor, or application storage from a heap.
-The storage source is determined by the subsystem:
-
 | Storage | Owner | Lifetime |
 |---|---|---|
-| `idle_task`, `idle_stack` | Kernel static state | Entire runtime |
-| `task_slots[]` | Kernel static state | Entire runtime |
-| `dyn_tasks[]`, `default_stacks[][]` | Kernel dynamic pool | Pooled until task reap |
-| App TCBs and stacks | Linker-emitted static objects | Entire image; task slot reused |
-| `.apps` descriptors | Linker-emitted static objects | Entire image |
-| `spawn_slots[]` | `init/main.c` | Reserved until runner copies arguments |
-| File descriptor table | `fs/file.c` | Entire runtime when `MAX_FILES > 0` |
-| Device table | Linker-emitted `.devices` | Entire image |
-
-The scheduler and OS use different ownership rules. A dynamic task's TCB and
-default stack are returned to the pool when the task exits or is reaped. A
-static app task's TCB and stack remain allocated in the image and can be reused
-by a later spawn after the previous task exits.
-
-The `spawn_slots[]` handoff is not a general argument allocator. It stores
-pointer and count fields only. It does not copy argument strings. The caller
-must keep the vector and strings alive until the spawned runner reads them.
+| `sched_idle_task`, `idle_stack` | `kernel/src/sched.c` | Entire runtime |
+| `sched_slots[]` | `kernel/src/sched.c` | Entire runtime |
+| `dyn_tasks[]`, `default_stacks[][]` | `kernel/modules/dyn_task.c` (when `dyn_task` selected) | Pooled until task reap |
+| App `task_storage_t` and stacks | `.bss.app_tcbs`, `.bss.app_stacks` | Entire image; slot reused |
+| `.apps`, `.devices` descriptors | Linker-emitted sections | Entire image |
+| `spawn_slots[]` | `os/app_runtime.c` | Reserved until spawned runner reads args |
+| File descriptor table | `fs/file.c` (when `devfs` selected) | Entire runtime when `MAX_FILES > 0` |
 
 ### ARM memory map
 
-[`boards/armv7em_qemu/memory.ld`](../../boards/armv7em_qemu/memory.ld) defines:
-
-- flash: 256 KiB at `0x00000000`;
-- RAM: 128 KiB at `0x20000000`;
-- `_estack`: top of RAM.
-
-The vector table, code, read-only data, and registration tables are placed in
-flash. `.data` has a RAM run address and flash load address. `_sidata` is the
-load address used by startup. `.bss` is `NOLOAD` and contains zero-initialized
-objects, app stacks, and app TCBs.
-
-The exact RAM usage is configuration-dependent. The largest fixed objects
-include:
-
-- `MAX_TASKS` task-slot pointers;
-- one idle TCB and `IDLE_STACK_SIZE` bytes;
-- `MAX_DYNAMIC_TASKS` TCBs and default stacks;
-- ready queues and sleep-list state;
-- app TCBs and stacks from every registered entry;
-- descriptor storage when `MAX_FILES > 0`;
-- spawn handoff records when `MAX_SPAWN_SLOTS > 0`.
-
-The host linker script uses the host toolchain's default memory layout and
-adds the registration and app-storage sections.
+[`boards/armv7em_qemu/memory.ld`](../../boards/armv7em_qemu/memory.ld) defines
+256 KiB Flash at `0x00000000` and 128 KiB RAM at `0x20000000`.
 
 ## Runtime execution
 
-After `sched_start()`, control moves between tasks through the architecture
-backend:
-
-- The host backend stores `ucontext_t` in each task stack and calls
-  `swapcontext()`.
-- ARM saves R4-R11 and optional FPU registers to PSP, then PendSV restores
-  the selected task.
-
-The scheduler chooses the lowest-numbered non-empty priority. It uses
-`ready_mask` to avoid scanning every priority. A higher-priority ready task
-preempts the current task. Equal-priority tasks rotate only when
-`SCHED_ROUND_ROBIN` is enabled.
-
-The tick source updates `sched_tick_count` and wakes due sleepers. The idle
-task runs when no user task is ready. On host, it stops scheduling after all
-user tasks and sleepers are gone. On ARM, it waits with `wfi`.
+`sched_start()` launches the highest-priority ready task. By default the kernel
+is tickless: `sched_rearm_deadline_locked()` programs the earliest 64-bit
+deadline (`sleep_head` or active round-robin peer slice) via `arch_deadline_set()`
+and disarms via `arch_deadline_disable()` when idle with no pending deadlines.
+`arch_idle_wait()` masks/unmasks interrupts atomically around `WFI` on ARM.
 
 ## Device and I/O integration
 
-The `.devices` table contains `device_t` objects. `device_find()` scans the
-table for an exact name. `sys_open()` accepts only `/dev/<name>`, finds the
-device, reserves a descriptor slot, and calls its optional open callback.
-
-The descriptor table is optional:
-
-- `MAX_FILES == 0` omits the table; descriptors 0-2 resolve to cached `tty0`,
-  and `open()` fails with `ENOMEM`.
-- `MAX_FILES > 0` stores device pointers or full slot records.
-- `ENABLE_FD_ACCESS_CHECK` stores open flags and rejects mismatched read/write
-  access.
-
-The standard descriptor initialization and callback dispatch are documented
-in [OS APIs and drivers](../reference/OS-API-Reference.md).
-
-## Configuration impact
-
-The build writes selected configuration values to `config.h`. The kernel and
-OS use compile-time `#if` branches rather than runtime feature lookup.
-
-Important effects include:
-
-- `MAX_TASKS` controls task-slot array size and the valid task ID range;
-- `MAX_DYNAMIC_TASKS` controls pooled TCB and default-stack arrays;
-- `MAX_PRIORITIES` changes ready queue count and idle priority;
-- `IDLE_STACK_SIZE` controls the idle stack allocation;
-- `MAX_FILES` controls descriptor storage and standard descriptor behavior;
-- `MAX_SPAWN_SLOTS` controls argument handoff capacity;
-- `ENABLE_TASK_JOIN` changes exit-state retention and join availability;
-- `ENABLE_CONDVAR` removes condition-variable implementations;
-- `ENABLE_STACK_GUARD` adds canary state and checks;
-- `HAS_MPU` changes stack alignment and adds region programming;
-- `HAS_FPU` changes task frame layout and saves FPU registers;
-- `HAS_CRC`, `HAS_DMA`, and `HAS_DSP` select acceleration implementations.
-
-The exact defaults, ranges, and constraints are listed in
-[Build system and configuration](../reference/Build-and-Config.md).
+`fs/file.c` implements `device_find()`, `io_open()`, `io_read()`, `io_write()`,
+`io_close()`, and `io_ioctl()`. Invalid or closed descriptors return `-OS_EBADF`.
 
 **Previous:** [Getting started](../guide/Getting-Started.md) |
 **Next:** [Build system and configuration](../reference/Build-and-Config.md)

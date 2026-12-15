@@ -3,7 +3,7 @@
 ## app
 
 A named program entry that KokoOS can start or expose as a command.
-See `usr/include/sys/app.h` (`app_entry_t`).
+See `include/app.h` (`app_entry_t`).
 
 ## architecture
 
@@ -18,7 +18,7 @@ See `kernel/include/arch.h` (`arch_init`).
 ## ARMv7E-M
 
 The ARM Cortex-M4/M7 target supported by KokoOS.
-See `kernel/include/config_defaults.h` (`TARGET_ARMV7EM`).
+See `kernel/include/kernel_config.h` (`TARGET_ARMV7EM`).
 
 ## BASEPRI
 
@@ -48,7 +48,7 @@ See `kernel/include/arch.h` (`arch_stack_guard_init`).
 ## command
 
 An application entry started on demand by name.
-See `usr/include/sys/app.h` (`APP_ROLE_COMMAND`).
+See `include/app.h` (`APP_ROLE_COMMAND`).
 
 ## command-line override
 
@@ -58,12 +58,12 @@ See `Makefile` (`CONFIG_KEYS`).
 ## compile-time
 
 A setting or check resolved while compiling rather than while running.
-See `kernel/include/config_defaults.h`.
+See `kernel/include/kernel_config.h`.
 
 ## condition variable
 
 A synchronization object that lets a task wait until another task signals a change.
-See `kernel/include/pthread.h` (`pthread_cond_t`).
+See `kernel/include/kernel_sync.h` (`pthread_cond_t`).
 
 ## CONFIG_KEYS
 
@@ -88,17 +88,17 @@ See `kernel/include/arch.h` (`arch_irq_lock`).
 ## daemon
 
 An application entry that starts automatically and keeps running.
-See `usr/include/sys/app.h` (`APP_ROLE_DAEMON`).
+See `include/app.h` (`APP_ROLE_DAEMON`).
 
 ## device
 
 A named object that supplies open, read, write, close, and control callbacks.
-See `usr/include/sys/device.h` (`device_t`).
+See `include/device.h` (`device_t`).
 
 ## device driver
 
 Code that connects a registered device name to its hardware operations.
-See `usr/include/sys/device.h` (`file_ops_t`).
+See `include/device.h` (`file_ops_t`).
 
 ## DMA
 
@@ -113,7 +113,7 @@ See `Makefile` (`make docs`).
 ## driver callback
 
 A function in a device operation table that handles one I/O operation.
-See `usr/include/sys/device.h` (`file_ops_t`).
+See `include/device.h` (`file_ops_t`).
 
 ## DSP
 
@@ -123,22 +123,22 @@ See `kernel/include/accel.h` (`accel_dot_i16`).
 ## dynamic task pool
 
 A fixed set of task control blocks and stacks reused for dynamically created tasks.
-See `kernel/include/config_defaults.h` (`MAX_DYNAMIC_TASKS`).
+See `kernel/include/kernel_config.h` (`MAX_DYNAMIC_TASKS`).
 
 ## embedded target
 
 A board-based build that runs directly on microcontroller hardware.
-See `kernel/include/config_defaults.h` (`TARGET_ARMV7EM`).
+See `kernel/include/kernel_config.h` (`TARGET_ARMV7EM`).
 
 ## errno
 
 The active error code: per-task after scheduling starts when `ENABLE_TASK_ERRNO` is enabled, or shared otherwise.
-See `kernel/include/errno.h` (`errno_location`).
+See `kernel/modules/task_errno.c` (`errno_location`).
 
 ## event flags
 
 A 32-bit atomic bitmask used to signal and consume events.
-See `usr/include/sys/event.h` (`event_flags_t`).
+See `include/event.h` (`event_flags_t`).
 
 ## exception frame
 
@@ -148,17 +148,17 @@ See `kernel/include/arch.h` (`arch_stack_init`).
 ## file descriptor
 
 A small integer that identifies an open device or standard I/O stream.
-See `usr/include/unistd.h` (`STDIN_FILENO`).
+See `include/io.h` (`STDIN_FILENO`).
 
 ## FPU
 
 Hardware that stores and processes floating-point registers.
-See `kernel/include/config_defaults.h` (`HAS_FPU`).
+See `kernel/include/kernel_config.h` (`HAS_FPU`).
 
 ## freestanding
 
 A C environment without the usual hosted operating-system runtime.
-See `usr/include/string.h` (`os_memcpy`).
+See `include/string.h` (`os_memcpy`).
 
 ## hardware abstraction
 
@@ -168,7 +168,7 @@ See `kernel/include/arch.h`.
 ## host target
 
 A build that runs KokoOS as a Linux process using host system calls.
-See `kernel/include/config_defaults.h` (`TARGET_HOST`).
+See `kernel/include/kernel_config.h` (`TARGET_HOST`).
 
 ## idle task
 
@@ -178,12 +178,12 @@ See `kernel/include/sched.h` (`task_t`).
 ## initcall
 
 A boot-time function registered in a linker section for ordered startup.
-See `usr/include/sys/init.h` (`init_call_t`).
+See `include/init.h` (`init_call_t`).
 
 ## ioctl
 
 A device-specific control operation identified by an encoded request value.
-See `usr/include/sys/ioctl.h` (`IOCTL_CMD_SIZE`).
+See `include/ioctl.h` (`IOCTL_CMD_SIZE`).
 
 ## IRQ
 
@@ -203,7 +203,7 @@ See `kernel/include/sched.h`.
 ## libc
 
 The small freestanding C library provided for KokoOS applications.
-See `usr/include/stdio.h` (`os_printf`).
+See `include/stdio.h` (`os_printf`).
 
 ## linker script
 
@@ -213,22 +213,22 @@ See `boards/host/sections.ld`.
 ## linker section
 
 A named region in an object file used to collect related data or functions.
-See `usr/include/sys/init.h` (`INIT_SECTION_ATTR`).
+See `include/init.h` (`INIT_SECTION_ATTR`).
 
 ## lock-free
 
 An algorithm that makes progress without a mutex or other blocking lock.
-See `usr/include/sys/spsc.h` (`SPSC_DEFINE`).
+See `include/spsc.h` (`SPSC_DEFINE`).
 
 ## MPU
 
 An ARM memory protection unit that can enforce a no-access stack guard.
-See `kernel/include/config_defaults.h` (`HAS_MPU`).
+See `kernel/include/kernel_config.h` (`HAS_MPU`).
 
 ## mutex
 
 A lock that lets one task own a shared resource at a time.
-See `kernel/include/pthread.h` (`pthread_mutex_t`).
+See `kernel/include/kernel_sync.h` (`pthread_mutex_t`).
 
 ## NOLOAD
 
@@ -238,7 +238,7 @@ See `boards/host/sections.ld` (`.bss.app_stacks`).
 ## one-shot
 
 An application entry that starts once at boot and then exits.
-See `usr/include/sys/app.h` (`APP_ROLE_ONESHOT`).
+See `include/app.h` (`APP_ROLE_ONESHOT`).
 
 ## PendSV
 
@@ -248,7 +248,7 @@ See `kernel/include/arch.h` (`arch_switch_context`).
 ## POSIX
 
 A set of portable operating-system API conventions used by KokoOS wrappers.
-See `kernel/include/pthread.h`.
+See `kernel/include/kernel_sync.h`.
 
 ## priority
 
@@ -258,7 +258,7 @@ See `kernel/include/sched.h` (`task_t`).
 ## priority inheritance
 
 A rule that temporarily raises a mutex owner's priority to help a waiting task.
-See `kernel/include/pthread.h` (`pthread_mutex_lock`).
+See `kernel/include/kernel_sync.h` (`pthread_mutex_lock`).
 
 ## ready queue
 
@@ -268,7 +268,7 @@ See `kernel/include/sched.h` (`sched_yield`).
 ## round-robin scheduling
 
 A policy that rotates equal-priority tasks after their time slice.
-See `kernel/include/config_defaults.h` (`SCHED_ROUND_ROBIN`).
+See `kernel/include/kernel_config.h` (`SCHED_ROUND_ROBIN`).
 
 ## RTOS
 
@@ -283,17 +283,17 @@ See `kernel/include/sched.h` (`sched_start`).
 ## SDK
 
 The headers and configuration copied for a standalone application build.
-See `Makefile` (`make sync-sdk`).
+See `Makefile` (`make components-list`).
 
 ## service
 
 An application entry that supplies event or lifecycle hooks without a normal app stack.
-See `usr/include/sys/app.h` (`SERVICE_DEFINE`).
+See `include/app.h` (`SERVICE_DEFINE`).
 
 ## sleep hook
 
 A callback invoked immediately before or after the idle task sleeps.
-See `kernel/include/config_defaults.h` (`ENABLE_SLEEP_HOOKS`).
+See `kernel/include/kernel_config.h` (`ENABLE_SLEEP_HOOKS`).
 
 ## sleep list
 
@@ -303,7 +303,7 @@ See `kernel/include/sched.h` (`sched_sleep_ticks`).
 ## SPSC
 
 A queue with exactly one producer and one consumer.
-See `usr/include/sys/spsc.h` (`SPSC_DEFINE`).
+See `include/spsc.h` (`SPSC_DEFINE`).
 
 ## stack frame
 
@@ -328,7 +328,7 @@ See `kernel/include/sched.h` (`sched_task_create_static`).
 ## _Static_assert
 
 A C compile-time check that stops compilation when a condition is false.
-See `kernel/include/config_defaults.h` (`MAX_TASKS`).
+See `kernel/include/kernel_config.h` (`MAX_TASKS`).
 
 ## submodule
 
@@ -358,12 +358,12 @@ See `kernel/include/sched.h` (`task_t`).
 ## tick
 
 One unit of KokoOS time at the configured `TICK_HZ` rate.
-See `kernel/include/config_defaults.h` (`TICK_HZ`).
+See `kernel/include/kernel_config.h` (`TICK_HZ`).
 
 ## typed channel
 
 A fixed-size message queue whose elements have a compile-time type.
-See `usr/include/sys/ipc.h` (`MSG_CHANNEL_DEFINE`).
+See `include/ipc.h` (`MSG_CHANNEL_DEFINE`).
 
 ## UART
 

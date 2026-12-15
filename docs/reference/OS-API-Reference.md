@@ -7,8 +7,9 @@ KokoOS does not implement a general filesystem or an inode tree. A
 registered [device](../glossary.md#device), and every I/O operation eventually
 calls a [driver callback](../glossary.md#driver-callback).
 
-The public declarations are under `usr/include/`. Their implementations are
-in `fs/file.c`, `drivers/`, `lib/libc/`, and `kernel/src/`.
+The public declarations are under `include/` (with optional POSIX headers under
+`include/posix/`). Their implementations are in `os/`, `fs/file.c`, `drivers/`,
+`lib/libc/`, and `kernel/`.
 
 ## I/O architecture
 
@@ -47,7 +48,7 @@ is success. A negative result is a negative errno value and is converted to
 
 ## Device registration
 
-`usr/include/sys/device.h` defines:
+`include/device.h` defines:
 
 ```c
 typedef struct file_ops {
@@ -138,8 +139,10 @@ are permitted by the access-check path, but `open()` is unavailable.
 
 ## File operations
 
-The public wrappers are declared in `usr/include/fcntl.h`,
-`usr/include/unistd.h`, and `usr/include/sys/ioctl.h`.
+The native I/O wrappers are declared in `include/io.h` and `include/ioctl.h`
+(`io_open`, `io_read`, `io_write`, `io_close`, `io_ioctl`). Optional POSIX
+wrappers (`open`, `read`, `write`, `close`, `sleep`, `usleep`) live in
+`include/posix/fcntl.h`, `include/posix/unistd.h`, and `os/posix/posix_io.c`.
 
 | Operation | Implementation | Success | Error behavior |
 |---|---|---|---|
@@ -206,8 +209,8 @@ The function always returns zero.
 ## Freestanding C library
 
 The library is intentionally small. It avoids a hosted runtime and uses no
-heap. The public `os_*` names are in `usr/include/stdio.h`,
-`usr/include/string.h`, and `usr/include/stdlib.h`.
+heap. The public `os_*` names are in `include/stdio.h`,
+`include/string.h`, and `include/stdlib.h`.
 
 ### Formatting state
 
@@ -271,55 +274,42 @@ clamp a result.
 
 ### Standard aliases
 
-On bare-metal builds, `string.c`, `fs/file.c`, and `fs/aliases.c` expose
-standard names as aliases:
+`include/string.h`, `include/stdio.h`, and `include/stdlib.h` expose standard
+names as macros over `os_*` functions. Optional POSIX I/O and `pthread_*`
+wrappers are isolated under `os/posix/` (`posix_pthread.c`, `posix_io.c`) and
+enabled only when `OS_SERVICES=posix`.
 
-- `memcpy`, `memset`, `memmove`, `memcmp`, `strlen`, `strcmp`, `strncmp`,
-  `strchr`;
-- `open`, `read`, `write`, `close`, `ioctl`, `sleep`, `usleep`.
+## Task and synchronization API
 
-The aliases are omitted on `TARGET_HOST` to avoid collisions with the host C
-library. Applications should use `os_*` names where portability to the host
-is required.
+Native task and time APIs are declared in `include/task.h` (`task_create`,
+`os_task_create_static`, `task_join`, `task_detach`, `task_yield`,
+`task_sleep_ms`, `task_sleep_us`, `time_now_us`). Native opaque mutex and
+condition variable APIs are declared in `include/sync.h` (`os_mutex_*`,
+`os_cond_*`) and bridged by `os/os_sync.c` to `kernel/modules/sync.c`.
 
-The library does not provide heap allocation, dynamic formatting, locale,
-thread-local runtime state, or a complete standard C library. It is a
-freestanding subset selected for KokoOS's fixed-memory model.
-
-## Thread and synchronization API
-
-The kernel thread API is implemented in `kernel/src/pthread.c`. It is backed
-by KokoOS task slots, not host pthreads.
-
-`pthread_create()` requires a dynamic task pool entry. With
-`MAX_DYNAMIC_TASKS == 0`, it returns `EAGAIN`. Attributes control stack,
-priority, and detach state. The default priority is 16 when
-`MAX_PRIORITIES > 17`, otherwise `MAX_PRIORITIES / 2`.
-
-`pthread_mutex_t` is a five-byte object containing owner, wait queue
-endpoints, lock state, and type. Locking rechecks ownership after wakeup
-because wakeup does not transfer ownership. `pthread_cond_wait()` releases
-the owned mutex, queues the task, blocks, and reacquires the mutex.
+Optional `OS_SERVICES=posix` provides `include/posix/pthread.h`,
+`include/posix/errno.h`, and `os/posix/posix_pthread.c` mapped onto `os_pthread_*`
+symbols so host builds do not interpose on glibc `pthread_*`.
 
 The exact scheduler and synchronization model is documented in
 [Scheduler and synchronization](../../kernel/docs/scheduler-and-sync.md).
 
 ## Inter-task communication
 
-`usr/include/sys/spsc.h` provides a single-producer/single-consumer queue.
+`include/spsc.h` provides a single-producer/single-consumer queue.
 The producer owns `head`; the consumer owns `tail`. Release/acquire memory
 ordering publishes data and observes it. The API is not safe for multiple
 producers or consumers.
 
-`usr/include/sys/event.h` provides:
+`include/event.h` provides:
 
 - `event_flags_t`, a 32-bit atomic bitmask with yield-based waits;
 - `event_wait_group_t`, a mutex-and-condition-variable wait model when
-  `ENABLE_CONDVAR` is enabled.
+  `ENABLE_SYNC && ENABLE_CONDVAR` is enabled.
 
-`usr/include/sys/ipc.h` builds typed channels from SPSC storage and events.
+`include/ipc.h` builds typed channels from SPSC storage and events.
 The channel is fixed-capacity and requires exactly one producer and one
-consumer. Blocking send and receive loops retry on `EAGAIN`.
+consumer. Blocking send and receive loops retry on `OS_EAGAIN`.
 
 **Previous:** [Application development](../guide/App-Development.md) |
 **Next:** [Porting and hardware acceleration](../internals/Porting-and-Hardware-Accel.md)
