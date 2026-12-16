@@ -219,9 +219,6 @@ int io_ioctl(int fd, unsigned long request, void *arg)
 #if MAX_FILES > 0
 static int fs_init(void)
 {
-    for (int i = 0; i < MAX_FILES; i++) {
-        fd_slot_set(i, NULL, 0u);
-    }
     const device_t *tty = device_find("tty0");
     if (tty && tty->ops) {
         int stdio_count = MAX_FILES < 3 ? MAX_FILES : 3;

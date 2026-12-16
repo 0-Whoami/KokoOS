@@ -8,6 +8,7 @@
 
 #include "os_config.h"
 #include "status.h"
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -16,14 +17,10 @@ extern "C" {
 
 #if ENABLE_SYNC
 
-/** @brief Opaque public mutex object (size/alignment checked inside OS layer). */
-typedef struct {
-    uint8_t  initialized;
-    uint64_t storage[3];
-} os_mutex_t;
+#include <sync_storage.h>
 
-/** @brief Static zero-initializer for `os_mutex_t`. */
-#define OS_MUTEX_INITIALIZER { 0u, { 0ULL, 0ULL, 0ULL } }
+/** @brief Static zero initializer; first use safely initializes kernel state. */
+#define OS_MUTEX_INITIALIZER { { 0u } }
 
 /** @brief Defines and initializes a static `os_mutex_t` variable named @p name. */
 #define OS_MUTEX_DEFINE(name) os_mutex_t name = OS_MUTEX_INITIALIZER
@@ -35,14 +32,8 @@ int os_mutex_trylock(os_mutex_t *m);
 int os_mutex_unlock(os_mutex_t *m);
 
 #if ENABLE_CONDVAR
-/** @brief Opaque public condition variable object. */
-typedef struct {
-    uint8_t  initialized;
-    uint32_t storage[2];
-} os_cond_t;
-
-/** @brief Static zero-initializer for `os_cond_t`. */
-#define OS_COND_INITIALIZER { 0u, { 0u, 0u } }
+/** @brief Static zero initializer; first use safely initializes kernel state. */
+#define OS_COND_INITIALIZER { { 0u } }
 
 /** @brief Defines and initializes a static `os_cond_t` variable named @p name. */
 #define OS_COND_DEFINE(name) os_cond_t name = OS_COND_INITIALIZER

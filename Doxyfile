@@ -38,8 +38,7 @@ MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = NO
 INCLUDE_PATH           = kernel/include \
                          include \
-                         include/posix \
-                         build/host/debug/config_include
+                         include/posix
 PREDEFINED             = __attribute__(x)= \
                          __typeof__(x)=int \
                          _Noreturn= \

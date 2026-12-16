@@ -48,7 +48,7 @@ static void *boot_entry_runner(void *raw)
 {
     const app_entry_t *e               = (const app_entry_t *)raw;
     char              *default_argv[2] = { (char *)e->name, NULL };
-    int                rc              = e->entry ? e->entry(1, default_argv) : 0;
+    int                rc              = e->entry(1, default_argv);
     os_app_run_exit_hooks(e);
     return (void *)(uintptr_t)(unsigned int)rc;
 }

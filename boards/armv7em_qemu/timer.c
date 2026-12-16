@@ -133,6 +133,8 @@ int board_deadline_pending(void)
 /**
  * @brief CMSDK Dual-Timer interrupt handler (IRQ 10) servicing overflow and one-shot wakeup.
  */
+void DualTimer_Handler(void);
+
 void DualTimer_Handler(void)
 {
     if ((DTIMER1_MIS & 1u) != 0u) {

@@ -282,8 +282,8 @@ See `kernel/include/sched.h` (`sched_start`).
 
 ## SDK
 
-The headers and configuration copied for a standalone application build.
-See `Makefile` (`make components-list`).
+The allowlisted public headers (`include/`), generated `config.h`, `kokoos-sdk.mk`, linker script, and static libraries packaged by `make sdk` and validated by `make check-sdk` and `tests/sdk-consumer/`.
+See `Makefile` (`make sdk`, `make components-list`).
 
 ## service
 
@@ -297,8 +297,8 @@ See `kernel/include/kernel_config.h` (`ENABLE_SLEEP_HOOKS`).
 
 ## sleep list
 
-A list of sleeping tasks ordered by their wake tick.
-See `kernel/include/sched.h` (`sched_sleep_ticks`).
+A list of sleeping tasks ordered by their wake deadline tick.
+See `kernel/include/sched.h` (`task_sleep_ticks`).
 
 ## SPSC
 

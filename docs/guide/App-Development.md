@@ -44,10 +44,10 @@ to remain valid for the image lifetime.
 | Role | Value | Implemented behavior |
 |---|---:|---|
 | `APP_ROLE_NONE` | `0u` | No role |
-| `APP_ROLE_DAEMON` | `1u << 0` | Auto-started at boot as detached |
-| `APP_ROLE_ONESHOT` | `1u << 1` | Auto-started once at boot as detached |
-| `APP_ROLE_COMMAND` | `1u << 2` | Describes an on-demand entry; `app_spawn()` does not require it |
-| `APP_ROLE_SERVICE` | `1u << 3` | Describes a hook/event service |
+| `APP_ROLE_ONESHOT` | `1u << 0` | Auto-started once at boot as detached |
+| `APP_ROLE_DAEMON` | `1u << 1` | Auto-started at boot as detached |
+| `APP_ROLE_SERVICE` | `1u << 2` | Describes a hook/event service |
+| `APP_ROLE_COMMAND` | `1u << 3` | Describes an on-demand entry; `app_spawn()` does not require it |
 | `APP_ROLE_APP` | `1u << 4` | Included by `app_list_launchable()` |
 
 Roles are classification bits. `APP_ROLE_APP` does not start an entry.
@@ -56,13 +56,11 @@ Roles are classification bits. `APP_ROLE_APP` does not start an entry.
 
 ### Flags
 
-The header defines:
+The header defines (`include/app.h`):
 
-- `APP_FLAG_AUTO_RESTART`, a hint with no implemented restart behavior;
-- `APP_FLAG_NEEDS_FPU`, a hint with no implemented task-context policy.
-
-The flags are stored in the descriptor but do not alter boot or spawn behavior.
-They must not be treated as active features.
+- `APP_FLAG_NONE` (`0u`): default behavior;
+- `APP_FLAG_NO_AUTOSTART` (`1u << 0`): suppresses auto-start in `os_boot()`;
+- `APP_FLAG_DETACHED` (`1u << 1`): launch hint flag stored on the descriptor.
 
 ## Registration
 
@@ -92,7 +90,7 @@ is aligned to eight bytes. The descriptor uses `app_entry_t` alignment.
 Example:
 
 ```c
-#include <sys/app.h>
+#include <app.h>
 
 static int myapp_main(int argc, char **argv)
 {

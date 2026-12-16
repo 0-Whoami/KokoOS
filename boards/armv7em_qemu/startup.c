@@ -13,6 +13,8 @@ extern uint32_t _sbss;
 extern uint32_t _ebss;
 
 void os_boot(void);
+void Reset_Handler(void);
+void MemManage_Handler(void);
 void PendSV_Handler(void);
 void SysTick_Handler(void);
 __attribute__((weak)) void DualTimer_Handler(void);

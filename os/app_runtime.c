@@ -55,7 +55,7 @@ static void *app_boot_runner(void *raw)
 {
     const app_entry_t *e               = (const app_entry_t *)raw;
     char              *default_argv[2] = { (char *)e->name, NULL };
-    int                rc              = e->entry ? e->entry(1, default_argv) : 0;
+    int                rc              = e->entry(1, default_argv);
     os_app_run_exit_hooks(e);
     return (void *)(uintptr_t)(unsigned int)rc;
 }
@@ -69,7 +69,7 @@ static void *app_spawn_runner(void *raw)
     char             **argv = slot->argv;
     slot->entry             = NULL;
 
-    int rc = e->entry ? e->entry(argc, argv) : 0;
+    int rc = e->entry(argc, argv);
     os_app_run_exit_hooks(e);
     return (void *)(uintptr_t)(unsigned int)rc;
 }
@@ -154,22 +154,13 @@ int app_spawn(const char *name, int argc, char **argv, task_id_t *out_tid)
     int     rc;
 
     if (tcb && e->stack && tcb->state == TASK_UNUSED) {
-        task_id_t tid = 0u;
         rc = os_task_create_static(e->tcb, e->stack, e->stack_size,
-                                   e->priority, detached, runner, arg,
-                                   out_tid ? &tid : NULL);
-        if (rc == OS_OK && out_tid) {
-            *out_tid = tid;
-        }
+                                   e->priority, detached, runner, arg, out_tid);
     } else {
 #if ENABLE_DYN_TASK
-        task_id_t tid = 0u;
-        rc = task_create(out_tid ? &tid : NULL, NULL,
+        rc = task_create(out_tid, NULL,
                          (e->stack_size >= 512u) ? e->stack_size : 0u,
                          e->priority, detached, runner, arg);
-        if (rc == OS_OK && out_tid) {
-            *out_tid = tid;
-        }
 #else
         rc = -OS_EBUSY;
 #endif

@@ -1,0 +1,84 @@
+name: Release SDK
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact tagged commit and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install ARM GCC toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
+
+      - name: Verify clean tree, boundaries, docs, and tag alignment
+        run: |
+          test -z "$(git status --porcelain)"
+          make check-config
+          make check-boundaries
+          make check-docs
+          test "$(git describe --tags --exact-match HEAD)" = "$GITHUB_REF_NAME"
+
+      - name: Validate host and ARM SDK archives + reproducibility
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          make test BUILD=release
+          make check-sdk BUILD=release SDK_VERSION="$TAG" \
+            KERNEL_MODULES="sync dyn_task join" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+          make check-reproducible BUILD=release SDK_VERSION="$TAG" \
+            KERNEL_MODULES="sync dyn_task join" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+          make TARGET=armv7em_qemu check-sdk BUILD=release SDK_VERSION="$TAG" \
+            KERNEL_MODULES="sync dyn_task join" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+          make TARGET=armv7em_qemu check-reproducible BUILD=release SDK_VERSION="$TAG" \
+            KERNEL_MODULES="sync dyn_task join" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+
+      - name: Stage verified release archives and combined checksums
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p release-assets
+          cp "build/host/gcc/release/kokoos-sdk-${TAG}-host.tar.gz" release-assets/
+          cp "build/armv7em_qemu/gcc/release/kokoos-sdk-${TAG}-armv7em_qemu.tar.gz" release-assets/
+          (cd release-assets && sha256sum *.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
+
+      - name: Upload verified SDK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ github.ref_name }}
+          path: release-assets/
+
+  publish:
+    needs: build-and-validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified SDK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets-${{ github.ref_name }}
+          path: release-assets
+
+      - name: Verify checksums before publish
+        run: (cd release-assets && sha256sum -c SHA256SUMS)
+
+      - name: Attach SDK archives to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* --verify-tag --title "$TAG" --generate-notes
+          fi

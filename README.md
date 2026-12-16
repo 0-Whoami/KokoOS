@@ -45,14 +45,17 @@ uses exception frames and PendSV.
    make test
    ```
 
-3. Build and run the host operating system:
+3. Build and run the host operating system (or package & validate the external SDK):
 
    ```sh
-   make run
+   make run APPS=example KERNEL_MODULES="sync dyn_task join" \
+     OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+     DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+   make check-sdk
    ```
 
-The default target is `host`. For the ARMv7E-M image, use `make ARCH=arm`
-and `make qemu`.
+The default target is `host`. Build and run the ARMv7E-M image with
+`make ARCH=arm qemu` (or `make TARGET=armv7em_qemu qemu`).
 
 ## Project map
 
@@ -78,7 +81,7 @@ The complete tool and target matrix is in
 
 ## Performance and footprint
 
-`make bench` measures KokoOS kernel components on the host. The
+`make -C kernel bench` measures KokoOS kernel primitives on the host. The
 [RTOS benchmark workflow](./.github/workflows/performance.yml) runs the
 example app's self-contained queue ping-pong and mutex benchmark under KokoOS,
 FreeRTOS, and Zephyr on Cortex-M4 QEMU MPS2-AN386. Benchmark code and tests
@@ -93,12 +96,11 @@ workspace, and a FreeRTOS-Kernel checkout:
 ```sh
 FREERTOS_KERNEL_PATH=/path/to/FreeRTOS-Kernel \
 ZEPHYR_BASE=/path/to/zephyrproject/zephyr \
-make rtos-benchmark
+python3 apps/example/benchmark/example_benchmark.py
 ```
 
-The table below is populated by the Actions workflow after a successful
-comparison on `main`; the same run is also published in the Actions summary
-and as an artifact.
+Benchmark reports are uploaded as GitHub Actions workflow artifacts and job
+summaries.
 
 <!-- RTOS_BENCHMARK_RESULTS_START -->
 ### Latest RTOS comparison — QEMU MPS2-AN386
@@ -134,5 +136,6 @@ changes should follow the implementation and include source-verified behavior.
 
 ## License
 
-The repository does not currently contain a license file. Licensing terms
-must be confirmed before redistribution or reuse.
+KokoOS is licensed under the [Apache License 2.0](./LICENSE). The kernel
+submodule has its own copy of the same license. Third-party tools and separately
+maintained submodules may have different licensing terms.

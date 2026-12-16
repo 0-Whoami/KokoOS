@@ -75,7 +75,8 @@ Override `BUILD=debug|release` or `kernel/include/kernel_config.h` /
 make test BUILD=release
 ```
 
-Generated configuration headers are written to `build/<target>/<build>/config_include/config.h`.
+Generated configuration headers are written to
+`build/<target>/<toolchain>/<build>/config_include/config.h`.
 
 **Previous:** [Documentation home](../README.md) |
 **Next:** [Architecture and boot flow](../internals/Architecture.md)

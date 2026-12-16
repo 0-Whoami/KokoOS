@@ -8,7 +8,7 @@
             "intelliSenseMode": "linux-gcc-x64",
             "compileCommands": "${workspaceFolder}/compile_commands.json",
             "includePath": [
-                "${workspaceFolder}/build/host/config_include",
+                "${workspaceFolder}/build/host/gcc/debug/config_include",
                 "${workspaceFolder}/kernel/include",
                 "${workspaceFolder}/usr/include"
             ],
