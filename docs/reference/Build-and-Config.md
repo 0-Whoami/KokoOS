@@ -55,11 +55,14 @@ requires `KERNEL_MODULES` to include `sync`, `dyn_task`, and `join`.
 
 The application list is validated against `apps/<name>/Makefile`. `apps-fetch`
 only fetches paths declared in `.gitmodules`; it does not convert an ordinary
-directory into a submodule. At present, `apps/example/` is still tracked by
-the parent repository and is not an entry in `.gitmodules`; migrating it to an
-independently pinned app repository remains deferred. The missing-app parse
-check is skipped for the `apps-fetch` goal so a not-yet-initialized declared
-app can be fetched; other build goals fail with a fetch hint.
+directory into a submodule. `apps/example/` is an independently maintained,
+pinned submodule at `https://github.com/0-Whoami/KokoOS-example.git`. Use
+`git clone --recursive` or `make apps-fetch APPS=example` to initialize it.
+The missing-app parse check is skipped for the `apps-fetch` goal so a
+not-yet-initialized declared app can be fetched; other build goals fail with a
+fetch hint. Its shared opaque synchronization storage declaration is
+`kernel/include/sync_storage.h`; SDK packaging exports that header only when
+the `sync` module is selected.
 
 ## Primary targets
 

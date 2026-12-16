@@ -1,7 +1,15 @@
 # Example app submodule migration
 
-This procedure is prepared for the future extraction of `apps/example` into
-`KokoOS-example`. It does not create a remote repository or push any content.
+This record describes the completed extraction of `apps/example` into the
+public `KokoOS-example` repository. Historical app commits were filtered from
+the parent history in a disposable clone, current committed app changes were
+preserved, and the resulting tree was compared before replacing the parent
+directory with its pinned gitlink. The parent pointer and `.gitmodules` change
+are pending the parent repository push.
+
+The published app branch is `main` at commit `dda1a9b79a35854c14060af98d535d980ec840a3`.
+Its filtered history includes the app implementation and benchmark commits;
+the migration added an Apache-2.0 license and a text-normalization policy.
 
 ## Preserve the parent history and current work
 
@@ -68,25 +76,18 @@ cp LICENSE /tmp/KokoOS-example-migration/LICENSE
 git -C /tmp/KokoOS-example-migration status --short
 ```
 
-Review and test the app in that temporary repository. Do not commit or push it
-without the project owner's separate approval. Once approved, publish the
-history-preserving repository, record its exact commit as the gitlink, update
-`.gitmodules`, app-selection/build/SDK/CI rules and documentation, then verify
-fresh recursive clones and app build/link behavior. Do not use `git rm` or
-replace the parent directory until the preserved app repository and its pinned
-revision have been independently verified.
+Review and test the app in that temporary repository. The migrated tree was
+published only after confirming the destination did not exist under the
+authenticated account. The parent now records the exact pushed revision as a
+gitlink and includes it in `.gitmodules`.
 
 ## Parent repository integration checklist
 
-- Add only the verified remote URL to `.gitmodules` and add the app as a pinned
-  gitlink; do not invent or guess a URL.
-- Include an Apache-2.0 `LICENSE` in the extracted app repository and verify
-  that the pinned app revision contains it before adding the gitlink.
-- Make `apps-fetch APPS=example` initialize only that path and preserve helpful
-  errors for missing or invalid selections.
-- Verify selected app builds with parallel and clean builds, and verify the
-  app's source/build outputs do not mutate shared SDK or kernel outputs.
-- Exercise SDK consumer, ARM firmware, map/size, QEMU and workflow paths with
-  the initialized submodule.
-- Ensure docs describe initialization, revision pinning and independent app
-  maintenance.
+- [x] Add the verified remote URL to `.gitmodules` and pin the app gitlink.
+- [x] Include Apache-2.0 `LICENSE` and LF checkout policy in the app repo.
+- [x] Preserve historical app commits and compare the migrated tree (ignoring
+  line-ending representation and generated caches) against the parent copy.
+- [x] Build the selected app in host and ARM firmware; test SDK consumers,
+  linker map/size and QEMU smoke execution.
+- [x] Document recursive initialization, pinning and independent maintenance.
+- [ ] Verify a fresh recursive clone and GitHub Actions after the parent push.

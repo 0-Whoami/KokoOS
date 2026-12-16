@@ -219,7 +219,11 @@ apps-fetch:
 		paths=""; \
 		for a in $(APPS); do \
 			if grep -q "path = apps/$$a" .gitmodules 2>/dev/null; then \
-				paths="$$paths apps/$$a"; \
+				if [ -f "apps/$$a/Makefile" ] && { [ -f "apps/$$a/.git" ] || [ -d "apps/$$a/.git" ]; }; then \
+					printf 'App apps/%s is already initialized locally.\n' "$$a"; \
+				else \
+					paths="$$paths apps/$$a"; \
+				fi; \
 			elif [ -f "apps/$$a/Makefile" ]; then \
 				printf 'App apps/%s is already present locally.\n' "$$a"; \
 			else \

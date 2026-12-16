@@ -32,7 +32,7 @@ uses exception frames and PendSV.
 
 ## Quick start
 
-1. Clone with the kernel submodule:
+1. Clone with the pinned kernel and example-app submodules:
 
    ```sh
    git clone --recursive https://github.com/0-Whoami/KokoOS.git
