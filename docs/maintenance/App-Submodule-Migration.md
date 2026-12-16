@@ -7,7 +7,7 @@ preserved, and the resulting tree was compared before replacing the parent
 directory with its pinned gitlink. The parent pointer and `.gitmodules` change
 are pending the parent repository push.
 
-The published app branch is `main` at commit `dda1a9b79a35854c14060af98d535d980ec840a3`.
+The published app branch is `main` at commit `e09116e6491598aa35c75b34a168a48d51a5efa7`.
 Its filtered history includes the app implementation and benchmark commits;
 the migration added an Apache-2.0 license and a text-normalization policy.
 
