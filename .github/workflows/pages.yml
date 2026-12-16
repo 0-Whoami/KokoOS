@@ -28,7 +28,7 @@ jobs:
           submodules: recursive
 
       - name: Install Doxygen
-        run: sudo apt-get update && sudo apt-get install -y doxygen
+        run: sudo apt-get update && sudo apt-get install -y doxygen graphviz
 
       - name: Build Doxygen API reference
         run: make docs
