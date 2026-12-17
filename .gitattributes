@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.ld text eol=lf
+*.mk text eol=lf
+Makefile text eol=lf

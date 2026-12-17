@@ -1,6 +1,7 @@
 build/
 web/dist/
 compile_commands.json
+compile_commands.json.tmp
 *.o
 *.a
 *.elf
@@ -8,4 +9,7 @@ compile_commands.json
 *.out
 __pycache__/
 *.py[cod]
+.aws/
+.codex/
+.agents/
 tmp/
