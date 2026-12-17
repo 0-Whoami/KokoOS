@@ -48,8 +48,18 @@ test:
 		grep -q '\[test_sdk_c\] ALL TESTS PASSED' $(BUILD_DIR)/sdk_test.log && \
 		grep -q '\[test_sdk_cpp\] ALL TESTS PASSED' $(BUILD_DIR)/sdk_test.log
 	@$(CC) $(CFLAGS) -Ilib/libc/include -Ikernel/include -Ios/include -I$(CFG_INC_DIR) -c lib/libc/src/stdio.c -o $(BUILD_DIR)/test_stdio.o
-	@$(CC) $(CFLAGS) -Ilib/libc/include -Ikernel/include -Ios/include -I$(CFG_INC_DIR) -c lib/libc/src/string.c -o $(BUILD_DIR)/test_string.o
+	@$(CC) $(CFLAGS) $(LIBC_STR_CFLAGS) -Ilib/libc/include -Ikernel/include -Ios/include -I$(CFG_INC_DIR) -c lib/libc/src/string.c -o $(BUILD_DIR)/test_string.o
 	@$(CC) $(CFLAGS) lib/libc/tests/test_printf.c $(BUILD_DIR)/test_stdio.o $(BUILD_DIR)/test_string.o -o $(BUILD_DIR)/test_printf && ./$(BUILD_DIR)/test_printf
+	@+$(MAKE) --no-print-directory sdk TARGET=host BUILD=$(BUILD) TOOLCHAIN=$(TOOLCHAIN) \
+		KERNEL_MODULES="sync dyn_task join task_errno" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc posix"
+	@$(CC) $(CFLAGS) -c tests/posix_interpose_glibc.c -o $(BUILD_DIR)/posix_interpose_glibc.o
+	@$(CC) $(CFLAGS) -Ibuild/host/$(TOOLCHAIN)/$(BUILD)/config_include -Ikernel/include -Ios/include -isystem lib/posix/include \
+		-c tests/posix_interpose_test.c -o $(BUILD_DIR)/posix_interpose_test.o
+	@$(CC) $(LDFLAGS) $(LDS_SEARCH_FLAG) $(BUILD_DIR)/posix_interpose_test.o $(BUILD_DIR)/posix_interpose_glibc.o \
+		-Wl,--whole-archive build/host/$(TOOLCHAIN)/$(BUILD)/libos.a -Wl,--no-whole-archive \
+		build/host/$(TOOLCHAIN)/$(BUILD)/kernel/libkernel.a -Tboards/host/sections.ld -o $(BUILD_DIR)/test_posix
+	@! $(NM) -g --defined-only build/host/$(TOOLCHAIN)/$(BUILD)/libos.a build/host/$(TOOLCHAIN)/$(BUILD)/kernel/libkernel.a | grep -qE ' [TW] (open|read|write|close|sleep|usleep|pthread_.*|os_pthread_.*|os_posix_.*)$$'
+	@./$(BUILD_DIR)/test_posix | grep -q '\[posix_interpose_test\] ALL TESTS PASSED'
 
 test-bench:
 	@+$(MAKE) --no-print-directory -C apps/example test-bench

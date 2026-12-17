@@ -54,15 +54,18 @@ ifneq ($(filter apps-fetch,$(MAKECMDGOALS)),apps-fetch)
 $(foreach a,$(APPS),$(if $(wildcard apps/$(a)/Makefile),,$(error Selected app 'apps/$(a)' is missing or has no Makefile; run 'make apps-fetch APPS=$(a)' if it is a submodule in .gitmodules)))
 endif
 
-ifneq ($(filter posix,$(OS_SERVICES)),)
+ifneq ($(filter posix,$(LIBS)),)
 ifeq ($(filter sync,$(KERNEL_MODULES)),)
-$(error OS_SERVICES=posix requires KERNEL_MODULES+=sync)
+$(error LIBS=posix requires KERNEL_MODULES+=sync)
 endif
 ifeq ($(filter dyn_task,$(KERNEL_MODULES)),)
-$(error OS_SERVICES=posix requires KERNEL_MODULES+=dyn_task)
+$(error LIBS=posix requires KERNEL_MODULES+=dyn_task)
 endif
 ifeq ($(filter join,$(KERNEL_MODULES)),)
-$(error OS_SERVICES=posix requires KERNEL_MODULES+=join)
+$(error LIBS=posix requires KERNEL_MODULES+=join)
+endif
+ifeq ($(filter task_errno,$(KERNEL_MODULES)),)
+$(error LIBS=posix requires KERNEL_MODULES+=task_errno)
 endif
 endif
 
@@ -78,7 +81,7 @@ RR_SLICE_US        ?= 1000u
 ENABLE_HOOKS     := $(if $(filter hooks,$(OS_SERVICES)),1,0)
 ENABLE_APP_SPAWN := $(if $(filter app_spawn,$(OS_SERVICES)),1,0)
 MAX_SPAWN_SLOTS  ?= $(if $(filter 1,$(ENABLE_APP_SPAWN)),4,0)
-ENABLE_POSIX     := $(if $(filter posix,$(OS_SERVICES)),1,0)
+ENABLE_POSIX        := $(if $(filter posix,$(LIBS)),1,0)
 ENABLE_DEVFS     := $(if $(filter devfs,$(FILESYSTEMS)),1,0)
 MAX_FILES        ?= $(if $(filter 1,$(ENABLE_DEVFS)),16,0)
 ENABLE_LIBC         := $(if $(filter libc,$(LIBS)),1,0)
@@ -98,9 +101,6 @@ endif
 OS_SRCS := $(OS_CORE_SRCS)
 ifneq ($(filter hooks app_spawn,$(OS_SERVICES)),)
 OS_SRCS += $(OS_APPS_SRCS)
-endif
-ifeq ($(ENABLE_POSIX),1)
-OS_SRCS += $(POSIX_SRCS)
 endif
 
 DRIVER_SRCS := $(foreach d,$(DRIVERS),$(DRIVER_SRCS_$(d)))
