@@ -130,7 +130,7 @@ check-reproducible:
 		rm -rf "$$checkout"; \
 		git clone --quiet --no-hardlinks --no-checkout "$(CURDIR)" "$$checkout"; \
 		git -C "$$checkout" checkout --quiet --detach "$$commit"; \
-		git -C "$$checkout" submodule update --init -- kernel; \
+		git -C "$$checkout" -c protocol.file.allow=always -c submodule.kernel.url="$(CURDIR)/kernel" submodule update --init -- kernel; \
 		$(MAKE) --no-print-directory -C "$$checkout" sdk \
 			TARGET="$(TARGET)" BUILD="$(BUILD)" TOOLCHAIN="$(TOOLCHAIN)" ENABLE_LTO="$(ENABLE_LTO)" \
 			SDK_VERSION="$(SDK_VERSION)" APPS="$(APPS)" KERNEL_MODULES="$(KERNEL_MODULES)" \
