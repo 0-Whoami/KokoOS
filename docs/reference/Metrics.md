@@ -1,0 +1,66 @@
+# KokoOS Performance & Size Metrics
+
+This document tracks KokoOS host and ARM Cortex-M4 (`armv7em_qemu`, MPS2-AN386) footprint, latency, and build-time metrics across optimization phases.
+
+---
+
+## P0 Baseline (`main` @ `6240183`)
+
+### Toolchain & Environment
+
+- **Parent:** `6240183` (`kernel` @ `91c9e9f`, `apps/example` @ `e09116e`)
+- **Host compilers:** `gcc`, `clang`
+- **ARM cross-compiler:** `arm-none-eabi-gcc` (`10.3.1`), `qemu-system-arm` (`mps2-an386`, `cortex-m4`)
+
+### Host Measurements (`6240183`)
+
+| Configuration | `.text` (B) | `.data` (B) | `.bss` (B) | Total (B) |
+| --- | ---: | ---: | ---: | ---: |
+| `host` GCC `debug` (bare) | 6621 | 640 | 9664 | 16925 |
+| `host` GCC `release` (bare) | 6541 | 640 | 9664 | 16845 |
+| `host` Clang `debug` (bare) | 6023 | 648 | 9640 | 16311 |
+| `host` Clang `release` (bare) | 5911 | 648 | 9640 | 16199 |
+
+- **No-op `make TARGET=host BUILD=release TOOLCHAIN=gcc`:** `0.288s` real (`0.014s` user, `0.028s` sys)
+- **Clean `make -j$(nproc) TARGET=host BUILD=release TOOLCHAIN=gcc`:** `1.848s` real (`0.337s` user, `0.300s` sys)
+- **`sizeof(task_t)=88`, `sizeof(mutex_t)=16`, `sizeof(cond_t)=3`**
+- **`make -C kernel bench` (`COUNTER_HZ=1000000`):**
+  - `calib_empty_loop`: `med=0.50`, `p95=0.50` ns/op
+  - `accel_crc32_1024B`: `med=8520.64`, `p95=8845.29` ns/op
+  - `task_yield_noop`: `med=6.88`, `p95=6.89` ns/op
+  - `ctx_switch_yield_roundtrip`: `med=626.30`, `p95=690.22` ns/op
+  - `mutex_uncontended_lock_unlock`: `med=14.73`, `p95=14.74` ns/op
+  - `cond_ping_pong`: `med=680.57`, `p95=743.40` ns/op
+
+### ARM Measurements (`6240183`, `TARGET=armv7em_qemu BUILD=release TOOLCHAIN=gcc`)
+
+| Configuration | `.text` (B) | `.data` (B) | `.bss` (B) | Queue med/p95 (cyc) | Mutex med/p95 (cyc) | `__aeabi_uldivmod` |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Bare (`APPS=""`) | 3176 | 0 | 728 | — | — | No |
+| Benchmark (`KERNEL_MODULES="sync periodic_tick"`, `DRIVERS=tty`, `FILESYSTEMS=devfs`, `LIBS=libc`) | 5480 | 0 | 5448 | 550 / 762 (run 1); 571 / 974 (run 2) | 47 / 48 (run 1); 49 / 50 (run 2) | No |
+| Full Benchmark (`KERNEL_MODULES="sync dyn_task join task_errno stack_guard"`, `OS_SERVICES="app_hooks sleep_hooks events app_spawn"`, `DRIVERS=tty`, `FILESYSTEMS=devfs`, `LIBS=libc`) | 6808 | 0 | 5704 | `ERROR cycle_timer_unavailable` (SysTick unconfigured without `periodic_tick`) | — | No |
+| Full Tests (`EXAMPLE_TESTS=1`, same full modules) | 27836 | 0 | 18068 | — | — | — |
+
+---
+
+## Commit-Level Attribution (`fbdacc0..6240183`)
+
+Measured on `TARGET=armv7em_qemu BUILD=release APPS=example EXAMPLE_BENCHMARK=1`:
+- `fbdacc0`: old Makefile flags (`MAX_TASKS=3`, `MAX_DYNAMIC_TASKS=0`, `MAX_FILES=0`, `MAX_SPAWN_SLOTS=0`, `ENABLE_CONDVAR=1`, `SCHED_ROUND_ROBIN=0`).
+- `622b99e..6240183`: `KERNEL_MODULES="sync periodic_tick"` `DRIVERS=tty FILESYSTEMS=devfs LIBS=libc` (`MAX_TASKS=16`).
+
+| Commit | Description | `.text` (B) | `.data` (B) | `.bss` (B) | Queue med/p95 (cyc) | Mutex med/p95 (cyc) | `__aeabi_uldivmod` |
+| --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| `fbdacc0` | Pre-overhaul benchmark baseline | 4272 | 56 | 5024 | 313 / 332 (323 / 450) | 15 / 15 (16 / 16) | No |
+| `e7a7803` | Architecture overhaul phases 1–3 | — (fails `-Werror=missing-prototypes` in `startup.c`) | — | — | — | — | — |
+| `622b99e` | Isolate toolchains & validate SDK | 5480 | 0 | 5448 | 563 / 747 | 48 / 54 | No |
+| `be59307` | Extract `apps/example` submodule | 5480 | 0 | 5448 | 567 / 667 | 47 / 48 | No |
+| `a22a978` | Pin clean example submodule | 5480 | 0 | 5448 | 998 / 2015 (QEMU host load jitter) | 85 / 86 | No |
+| `6240183` | CI Graphviz update (current `main`) | 5480 | 0 | 5448 | 571 / 974 | 49 / 50 | No |
+
+### Root Causes of the `fbdacc0 -> 6240183` Regression
+
+1. **Opaque OS sync wrappers & byte-copying (`e7a7803`):** Replacing direct `pthread_mutex_lock` / `sched` calls with `os_mutex_lock` / `os_cond_*` introduced `sync_storage_copy()` byte-by-byte copy loops (`sizeof(mutex_t)=16`, `sizeof(cond_t)=3`), lazy-init readiness checks (`MUTEX_READY_OFFSET`, `COND_READY_OFFSET`), and extra wrapper frames (`+32` cycles on uncontended mutex lock/unlock: `15 -> 47+` cycles; `mutex_release_locked` grew from `80 B` to `242 B`).
+2. **Condvar + double-lock SPSC channel (`MSG_COND_CHANNEL_DEFINE`):** Queue ping-pong uses `msg_cond_send`/`msg_cond_recv` layered over opaque `os_mutex_*`/`os_cond_*` wrappers, adding `+240` cycles (`313 -> 558..594` cycles).
+3. **`MAX_TASKS=16` default & `os/` runtime bloat:** `622b99e` switched `example_benchmark.py` to `boards/armv7em_qemu/config.mk` defaults (`MAX_TASKS=16`, `MAX_FILES=8`, `MAX_DYNAMIC_TASKS=4`) instead of `MAX_TASKS=3`, increasing `.bss` by `+424 B` (`5024 -> 5448 B`) and `.text` by `+1208 B` (`4272 -> 5480 B`, with `os_boot` + `idle_entry` + `sched_init` + `os_sync` + `devfs`).
+4. **`apps/example/benchmark` diff (`fbdacc0..6240183`):** `benchmark_port.c` switched from `<pthread.h>` / `<unistd.h>` (`pthread_mutex_lock`, `sys_write`) to `<sync.h>` / `<io.h>` (`OS_MUTEX_DEFINE`, `os_mutex_lock`, `io_write`), while `workload.c` remained unchanged and relies on SysTick (`SYST_RVR`, `SYST_CVR`), which is only configured when `periodic_tick` is active.
