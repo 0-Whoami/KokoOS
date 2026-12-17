@@ -64,3 +64,23 @@ Measured on `TARGET=armv7em_qemu BUILD=release APPS=example EXAMPLE_BENCHMARK=1`
 2. **Condvar + double-lock SPSC channel (`MSG_COND_CHANNEL_DEFINE`):** Queue ping-pong uses `msg_cond_send`/`msg_cond_recv` layered over opaque `os_mutex_*`/`os_cond_*` wrappers, adding `+240` cycles (`313 -> 558..594` cycles).
 3. **`MAX_TASKS=16` default & `os/` runtime bloat:** `622b99e` switched `example_benchmark.py` to `boards/armv7em_qemu/config.mk` defaults (`MAX_TASKS=16`, `MAX_FILES=8`, `MAX_DYNAMIC_TASKS=4`) instead of `MAX_TASKS=3`, increasing `.bss` by `+424 B` (`5024 -> 5448 B`) and `.text` by `+1208 B` (`4272 -> 5480 B`, with `os_boot` + `idle_entry` + `sched_init` + `os_sync` + `devfs`).
 4. **`apps/example/benchmark` diff (`fbdacc0..6240183`):** `benchmark_port.c` switched from `<pthread.h>` / `<unistd.h>` (`pthread_mutex_lock`, `sys_write`) to `<sync.h>` / `<io.h>` (`OS_MUTEX_DEFINE`, `os_mutex_lock`, `io_write`), while `workload.c` remained unchanged and relies on SysTick (`SYST_RVR`, `SYST_CVR`), which is only configured when `periodic_tick` is active.
+
+---
+
+## P5 Kernel, Timekeeping, Waitq/IPC & TCB Section Packing
+
+Measured on `TARGET=armv7em_qemu BUILD=release TOOLCHAIN=gcc APPS=example EXAMPLE_BENCHMARK=1` (`KERNEL_MODULES=sync DRIVERS=tty FILESYSTEMS=devfs LIBS=libc`):
+
+| Stage | Description | `.text` (B) | `.data` (B) | `.bss` (B) | Flash+RAM (B) | Queue med/p95 (cyc) | Mutex med/p95 (cyc) | `__aeabi_uldivmod` |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- | --- |
+| P0 (`main`) | Pre-restructure baseline | 5480 | 0 | 5448 | 10928 | 571 / 974 | 49 / 50 | No |
+| P5A.1 | Direct `mutex_t` / `cond_t`, delete OS sync wrappers | 5784 | 0 | 5380 | 11164 | 514 / — | 36 / — | No |
+| P5A.2 | `COUNTER_BITS=32` wrap-safe `tick_t` & constant-ratio ticks | 5512 | 0 | 5332 | 10844 | 572 / 1439 | 26 / 27 | No |
+| P5A.3 | 2 B `waitq_t`, kernel `event_t`, direct waitq SPSC IPC | 5432 | 0 | 5308 | 10740 | 179–187 / 190–200 | 26 / 27 | No |
+| P5A.4 | Packed `task_t` (`28 B` ARM / `64 B` host), `.bss.tcbs.*`, drop `sched_slots[]` | 5352 | 0 | 5220 | 10572 | 190–199 / 201–231 | 24 / 38–41 | No |
+
+### P5A.4 Gate Decision
+
+- **Flash + RAM:** `10,572 B` vs P5A.3 `10,740 B` (**`-168 B` saved**; bare ARM image `text=2,768 B`, `bss=632 B`, total `3,400 B` vs P0 `3,904 B`).
+- **Host TCB size:** Reduced from `88 B` (`P0`) to `64 B` (`P5A.4`).
+- **Cycles (deterministic `-icount shift=0`):** Identical `13` (Queue) / `2–3` (Mutex) across P5A.3 and P5A.4; non-icount QEMU shows ~190–199 cyc Queue (down 3x from P0's 571 cyc) and 24 cyc Mutex (down 2x from P0's 49 cyc). Retained `.bss.tcbs.*` section indexing; LTO & scheduler context packing follow in Phase 7.
