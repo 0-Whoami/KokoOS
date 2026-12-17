@@ -44,21 +44,23 @@ PREFIX_MAP_FLAGS  := -ffile-prefix-map=$(CURDIR)=.
 LTO_FLAGS         := $(if $(filter 1,$(ENABLE_LTO)),-flto,)
 
 ifeq ($(TOOLCHAIN),gcc)
-LIBC_STR_CFLAGS ?= -fno-tree-loop-distribute-patterns
+LIBC_STR_CFLAGS  ?= -fno-tree-loop-distribute-patterns
+STACK_USAGE_FLAG := -fstack-usage
 else
-LIBC_STR_CFLAGS ?=
+LIBC_STR_CFLAGS  ?=
+STACK_USAGE_FLAG :=
 endif
 
 ifeq ($(CPU_ARCH),host)
 OPT_LEVEL  ?= -O2
-CFLAGS     ?= $(CSTD) $(OPT_LEVEL) -g $(C_WARN_FLAGS) $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
+CFLAGS     ?= $(CSTD) $(OPT_LEVEL) -g $(C_WARN_FLAGS) $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(STACK_USAGE_FLAG) $(LTO_FLAGS)
 CXXFLAGS   ?= $(CXXSTD) $(OPT_LEVEL) -g $(COMMON_WARN_FLAGS) -fno-exceptions -fno-rtti -fno-threadsafe-statics $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
 ASFLAGS    ?= -x assembler-with-cpp -g
 LDFLAGS    ?= -Wl,--gc-sections -Wl,--sort-section=alignment -Wl,-O1 $(LTO_FLAGS)
-HAL_CFLAGS ?= $(CSTD) $(OPT_LEVEL) -g $(C_WARN_FLAGS) -D_GNU_SOURCE $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
+HAL_CFLAGS ?= $(CSTD) $(OPT_LEVEL) -g $(C_WARN_FLAGS) -D_GNU_SOURCE $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(STACK_USAGE_FLAG) $(LTO_FLAGS)
 else
 OPT_LEVEL  ?= -Os
-CFLAGS     ?= $(CSTD) $(ARCH_CPU_FLAGS) $(OPT_LEVEL) -g -ffreestanding $(C_WARN_FLAGS) $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
+CFLAGS     ?= $(CSTD) $(ARCH_CPU_FLAGS) $(OPT_LEVEL) -g -ffreestanding $(C_WARN_FLAGS) $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(STACK_USAGE_FLAG) $(LTO_FLAGS)
 CXXFLAGS   ?= $(CXXSTD) $(ARCH_CPU_FLAGS) $(OPT_LEVEL) -g -ffreestanding $(COMMON_WARN_FLAGS) -fno-exceptions -fno-rtti -fno-threadsafe-statics $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
 ASFLAGS    ?= -x assembler-with-cpp $(ARCH_CPU_FLAGS) -g
 LDFLAGS    ?= $(ARCH_CPU_FLAGS) -nostdlib -Wl,--gc-sections -Wl,--sort-section=alignment -Wl,-O1 $(LTO_FLAGS)

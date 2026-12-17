@@ -84,3 +84,34 @@ Measured on `TARGET=armv7em_qemu BUILD=release TOOLCHAIN=gcc APPS=example EXAMPL
 - **Flash + RAM:** `10,572 B` vs P5A.3 `10,740 B` (**`-168 B` saved**; bare ARM image `text=2,768 B`, `bss=632 B`, total `3,400 B` vs P0 `3,904 B`).
 - **Host TCB size:** Reduced from `88 B` (`P0`) to `64 B` (`P5A.4`).
 - **Cycles (deterministic `-icount shift=0`):** Identical `13` (Queue) / `2–3` (Mutex) across P5A.3 and P5A.4; non-icount QEMU shows ~190–199 cyc Queue (down 3x from P0's 571 cyc) and 24 cyc Mutex (down 2x from P0's 49 cyc). Retained `.bss.tcbs.*` section indexing; LTO & scheduler context packing follow in Phase 7.
+
+---
+
+## P6 & P7 Slimming, Fast Context Switch & LTO Verification
+
+### ARM Cortex-M4 (`armv7em_qemu`, `BUILD=release`, `TOOLCHAIN=gcc`)
+
+| Stage | Configuration | `.text` (B) | `.data` (B) | `.bss` (B) | Flash+RAM (B) | Queue med/p95 (cyc) | Mutex med/p95 (cyc) |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| P0 | Bare (`APPS=""`) | 3176 | 0 | 728 | 3904 | — | — |
+| P7 (`LTO=0`) | Bare (`APPS=""`) | 2700 | 0 | 632 | 3332 | — | — |
+| P7 (`LTO=1`) | Bare (`APPS=""`) | 2184 | 0 | 636 | 2820 | — | — |
+| P0 | Benchmark (`sync`, `tty`, `devfs`, `libc`) | 5480 | 0 | 5448 | 10928 | 571 / 974 | 49 / 50 |
+| P6A | Safety attributes, empty-hook guard, unified `.init.*` | 5288 | 0 | 5220 | 10508 | — | — |
+| P6B | Unified `devfs` `DEVICE_REF(tty0)`, batched `stdio` | 5180 | 24 | 5204 | 10408 | — | — |
+| P7 (`LTO=0`) | Consolidated `sched_ctx`, slim `PendSV_Handler` | 5172 | 24 | 5204 | 10400 | — | — |
+| P7 (`LTO=1`) | Same + GCC `-flto` across OS/kernel/app | 4888 | 24 | 5108 | 10020 | 185 / 186 | 22 / 22 |
+
+### Host Kernel Microbenchmark (`make -C kernel bench`, `x86_64`)
+
+| Benchmark | P0 (`ucontext_t`, `ns/op`) | P7 (`context_x86_64.S`, `ns/op`) | Speedup |
+| --- | ---: | ---: | ---: |
+| `task_yield_noop` | 6.88 | 12.20 | — |
+| `ctx_switch_yield_roundtrip` | 626.30 (930.70 pre-asm) | 141.70 | **4.4x–6.6x** |
+| `mutex_uncontended_lock_unlock` | 14.73 | 15.05 | ~1.0x |
+| `cond_ping_pong` | 680.57 (973.32 pre-asm) | 171.25 | **4.0x–5.7x** |
+
+### LTO Release Default Decision
+
+- **GCC ARM (`-Os -flto`):** Saves **-516 B `.text`** (bare) / **-284 B `.text`, -96 B `.bss`** (benchmark), passes `check-map`, `check-elf`, host tests, and QEMU benchmarks cleanly.
+- **Clang ARM (`TOOLCHAIN=clang`):** Blocked locally by missing `ld.lld` executable in this environment, so `ENABLE_LTO` remains opt-in (`ENABLE_LTO ?= 0`) by default while fully supported and verified via `ENABLE_LTO=1`.

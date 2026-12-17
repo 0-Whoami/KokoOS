@@ -202,8 +202,9 @@ static inline size_t spsc_ring_write(spsc_ring_t *r, const void *data, size_t le
     }
     const uint8_t *src = (const uint8_t *)data;
     memcpy(r->buf + idx, src, first);
-    if (n > first) {
-        memcpy(r->buf, src + first, n - first);
+    size_t rem = n - first;
+    if (rem > 0u && rem <= idx) {
+        memcpy(r->buf, src + first, rem);
     }
     __atomic_store_n(&r->head, (uint32_t)(h + (uint32_t)n), __ATOMIC_RELEASE);
     return n;
@@ -226,8 +227,9 @@ static inline size_t spsc_ring_read(spsc_ring_t *r, void *out, size_t len)
     }
     uint8_t *dst = (uint8_t *)out;
     memcpy(dst, r->buf + idx, first);
-    if (n > first) {
-        memcpy(dst + first, r->buf, n - first);
+    size_t rem = n - first;
+    if (rem > 0u && rem <= idx) {
+        memcpy(dst + first, r->buf, rem);
     }
     __atomic_store_n(&r->tail, (uint32_t)(t + (uint32_t)n), __ATOMIC_RELEASE);
     return n;

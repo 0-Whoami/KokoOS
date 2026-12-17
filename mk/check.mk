@@ -17,14 +17,21 @@ check-apps:
 	done
 	@printf '  APPS OK (%s)\n' '$(if $(strip $(APPS)),$(APPS),(none))'
 
+comma := ,
+MAP_MEM_FLAG := $(if $(filter gcc,$(TOOLCHAIN)),$(if $(filter-out host,$(CPU_ARCH)),-Wl$(comma)--print-memory-usage,),)
+
 check-map: $(BUILD_DIR)/.build.sig $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDS_FILES)
-	@$(CC) $(LDFLAGS) $(LDS_SEARCH_FLAG) -Wl,-Map=$(BUILD_DIR)/os.map $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDLIBS) -o $(OUT_BIN)
+	@$(CC) $(LDFLAGS) $(LDS_SEARCH_FLAG) -Wl,-Map=$(BUILD_DIR)/os.map $(MAP_MEM_FLAG) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDLIBS) -o $(OUT_BIN)
 	@for s in .text .data .bss; do \
 		grep -q "^$$s[[:space:]]" $(BUILD_DIR)/os.map || { printf "Missing section %s in map\n" "$$s" >&2; exit 1; }; \
 	done
 	@for sym in __start_apps __start_init __start_devices; do \
 		grep -q "$$sym" $(BUILD_DIR)/os.map || { printf "Missing section anchor %s in map\n" "$$sym" >&2; exit 1; }; \
 	done
+	@if find $(BUILD_DIR) -name '*.su' -print -quit | grep -q .; then \
+		echo "  STACK_USAGE top functions:"; \
+		find $(BUILD_DIR) -name '*.su' -exec awk -F'\t' '{print $$2 "\t" $$1}' {} + | sort -nr | head -n 8; \
+	fi
 	@echo "  MAP OK ($(BUILD_DIR)/os.map)"
 
 check-elf: firmware
