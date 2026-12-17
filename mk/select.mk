@@ -94,7 +94,7 @@ endif
 endif
 
 OS_SRCS := $(OS_CORE_SRCS)
-ifneq ($(strip $(APPS)$(filter hooks app_spawn,$(OS_SERVICES))),)
+ifneq ($(filter hooks app_spawn,$(OS_SERVICES)),)
 OS_SRCS += $(OS_APPS_SRCS)
 endif
 ifeq ($(ENABLE_POSIX),1)

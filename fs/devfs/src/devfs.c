@@ -34,9 +34,6 @@ static file_desc_t fd_table[MAX_FILES];
 
 const device_t *device_find(const char *name)
 {
-    if (!name) {
-        return NULL;
-    }
     for (const device_t *d = __start_devices; d < __stop_devices; d++) {
         if (d->name && strcmp(d->name, name) == 0) {
             return d;
@@ -89,7 +86,7 @@ int io_open(const char *path, int flags)
     (void)flags;
     return -ENOMEM;
 #else
-    if (!path || strncmp(path, "/dev/", 5u) != 0) {
+    if (strncmp(path, "/dev/", 5u) != 0) {
         return -ENOENT;
     }
     const device_t *dev = device_find(path + 5);

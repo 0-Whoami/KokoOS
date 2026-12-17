@@ -11,6 +11,7 @@ SECTIONS
 {
     .text : ALIGN(4)
     {
+        _svector = .;
         KEEP(*(.isr_vector))
         *(.text*)
         *(.rodata*)
@@ -39,4 +40,8 @@ SECTIONS
     } > RAM
 
     _estack = ORIGIN(RAM) + LENGTH(RAM);
+
+    ASSERT(_svector == ORIGIN(FLASH), "ISR vector table must reside at ORIGIN(FLASH)")
+    ASSERT((_estack % 8) == 0, "_estack must be 8-byte aligned")
+    ASSERT(_ebss + 1024 <= _estack, "Insufficient RAM for MSP stack (need >= 1024 B)")
 }

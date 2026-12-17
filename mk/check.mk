@@ -22,7 +22,7 @@ check-map: $(BUILD_DIR)/.build.sig $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(L
 	@for s in .text .data .bss; do \
 		grep -q "^$$s[[:space:]]" $(BUILD_DIR)/os.map || { printf "Missing section %s in map\n" "$$s" >&2; exit 1; }; \
 	done
-	@for sym in __start_apps __start_init_1 __start_init_2 __start_init_3 __start_devices; do \
+	@for sym in __start_apps __start_init __start_devices; do \
 		grep -q "$$sym" $(BUILD_DIR)/os.map || { printf "Missing section anchor %s in map\n" "$$sym" >&2; exit 1; }; \
 	done
 	@echo "  MAP OK ($(BUILD_DIR)/os.map)"

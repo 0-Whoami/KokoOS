@@ -59,4 +59,4 @@ long io_write(int fd, const void *buf, size_t count)
 }
 #endif
 
-DEVICE_DEFINE_SIMPLE("tty0", tty_read, tty_write);
+DEVICE_DEFINE_SIMPLE(tty0, "tty0", tty_read, tty_write);

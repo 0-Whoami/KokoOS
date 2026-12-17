@@ -328,3 +328,13 @@ int os_puts(const char *s)
     (void)io_write(IO_STDOUT, "\n", 1u);
     return (int)(len + 1u);
 }
+
+#if !ENABLE_DEVFS
+/* Weak fallback when devfs/tty are omitted (e.g. minimal LIBS=libc SDK consumer builds). */
+__attribute__((weak)) long io_write(int fd, const void *buf, size_t count)
+{
+    (void)fd;
+    (void)buf;
+    return (long)count;
+}
+#endif

@@ -37,7 +37,7 @@ endif
 CSTD   ?= -std=c2x
 CXXSTD ?= -std=c++20
 
-COMMON_WARN_FLAGS := -Wall -Wextra -Werror -Wshadow
+COMMON_WARN_FLAGS := -Wall -Wextra -Werror -Werror=nonnull -Wshadow
 C_WARN_FLAGS      := $(COMMON_WARN_FLAGS) -Wmissing-prototypes -Wstrict-prototypes
 COMMON_OPT_FLAGS  := -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-math-errno
 PREFIX_MAP_FLAGS  := -ffile-prefix-map=$(CURDIR)=.

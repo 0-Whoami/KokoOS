@@ -9,7 +9,8 @@
 #include <kernel/config.h>
 #include <os/app.h>
 
-void os_app_run_exit_hooks(const app_entry_t *e);
-void os_boot(void);
+void *app_boot_runner(void *raw);
+void  os_app_run_exit_hooks(const app_entry_t *e);
+void  os_boot(void);
 
 #endif /* OS_INTERNAL_H */

@@ -37,22 +37,13 @@ void os_app_run_exit_hooks(const app_entry_t *e)
 {
 #if ENABLE_HOOKS
     for (const app_exit_hook_t *h = __start_app_exit; h < __stop_app_exit; h++) {
-        if (h->fn && h->entry == e) {
+        if (h->entry == e) {
             h->fn();
         }
     }
 #else
     (void)e;
 #endif
-}
-
-static void *app_boot_runner(void *raw)
-{
-    const app_entry_t *e               = (const app_entry_t *)raw;
-    char              *default_argv[2] = { (char *)e->name, NULL };
-    int                rc              = e->entry(1, default_argv);
-    os_app_run_exit_hooks(e);
-    return (void *)(uintptr_t)(unsigned int)rc;
 }
 
 #if MAX_SPAWN_SLOTS > 0
@@ -87,11 +78,8 @@ static size_t list_apps(const app_entry_t **out, size_t max_count, uint8_t launc
 
 const app_entry_t *app_find(const char *name)
 {
-    if (!name) {
-        return NULL;
-    }
     for (const app_entry_t *e = __start_apps; e < __stop_apps; e++) {
-        if (e->name && strcmp(e->name, name) == 0) {
+        if (strcmp(e->name, name) == 0) {
             return e;
         }
     }
@@ -174,11 +162,9 @@ int app_broadcast_event(uint32_t event, void *data)
 {
     int last_rc = 0;
     for (const app_event_fn_t *fn = __start_app_event; fn < __stop_app_event; fn++) {
-        if (*fn) {
-            int rc = (*fn)(event, data);
-            if (rc != 0) {
-                last_rc = rc;
-            }
+        int rc = (*fn)(event, data);
+        if (rc != 0) {
+            last_rc = rc;
         }
     }
     return last_rc;
@@ -187,18 +173,14 @@ int app_broadcast_event(uint32_t event, void *data)
 void app_notify_sleep(void)
 {
     for (const app_sleep_fn_t *fn = __start_app_sleep; fn < __stop_app_sleep; fn++) {
-        if (*fn) {
-            (*fn)();
-        }
+        (*fn)();
     }
 }
 
 void app_notify_wake(void)
 {
     for (const app_wake_fn_t *fn = __start_app_wake; fn < __stop_app_wake; fn++) {
-        if (*fn) {
-            (*fn)();
-        }
+        (*fn)();
     }
 }
 #endif
