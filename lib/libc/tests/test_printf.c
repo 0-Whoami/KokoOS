@@ -17,6 +17,8 @@ static size_t g_cap_len;
 static int    g_write_calls;
 static size_t g_write_sizes[16];
 
+long io_write(int fd, const void *buf, size_t count);
+
 long io_write(int fd, const void *buf, size_t count)
 {
     if (fd != 1) {
@@ -95,7 +97,7 @@ int main(void)
     reset_capture();
     EXPECT_EQ_INT(os_puts("hello"), 6);
     EXPECT_EQ_STR(g_cap, "hello\n");
-    EXPECT_EQ_INT(g_write_calls >= 1 && g_cap_len == 6u, 1);
+    EXPECT_EQ_INT(g_write_calls, 1);
 
     fprintf(stdout, "ALL PRINTF TESTS PASSED\n");
     return 0;

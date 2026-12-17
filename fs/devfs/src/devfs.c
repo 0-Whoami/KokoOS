@@ -1,5 +1,5 @@
 /**
- * @file fs/file.c
+ * @file fs/devfs/src/devfs.c
  * @brief Device-backed file descriptor table and native OS I/O implementation (`ENABLE_DEVFS`).
  */
 
@@ -7,30 +7,54 @@
 #include <kernel/critical.h>
 #include <kernel/status.h>
 #include <os/device.h>
-#include <os/init.h>
 #include <os/io.h>
 #include <os/ioctl.h>
 #include <stdint.h>
 #include <string.h>
 
-_Static_assert(MAX_FILES >= 0, "MAX_FILES must be non-negative");
+_Static_assert(MAX_FILES >= 3, "MAX_FILES must be >= 3 when ENABLE_DEVFS=1");
 _Static_assert((IO_RDONLY | IO_WRONLY | IO_RDWR | IO_NONBLOCK) <= 0xFFFFu,
                "IO_* flags must fit in uint16_t");
 
 extern const device_t __start_devices[];
 extern const device_t __stop_devices[];
 
-#if MAX_FILES == 0
-static const device_t *tty0_cached;
-#else
+/** @brief Mask isolating read/write access mode bits in `file_desc_t::flags`. */
+#define FD_ACCMODE (IO_RDONLY | IO_WRONLY | IO_RDWR)
+
+/** @brief Open file descriptor slot binding a registered device and open flags. */
 typedef struct {
-    const device_t *dev;
-    uint16_t        flags;
+    const device_t *dev;   /**< Backing device descriptor (`NULL` when closed). */
+    uint16_t        flags; /**< Open access mode and mode flags (`IO_*`). */
 } file_desc_t;
 
-#define FD_ACCMODE (IO_RDONLY | IO_WRONLY | IO_RDWR)
-static file_desc_t fd_table[MAX_FILES];
+DEVICE_DECLARE(tty0);
+
+/** @brief Compile-time bound standard I/O descriptors (`fd` `0..2` -> `tty0`). */
+static file_desc_t stdio_fds[3] = {
+    { DEVICE_REF(tty0), IO_RDONLY },
+    { DEVICE_REF(tty0), IO_WRONLY },
+    { DEVICE_REF(tty0), IO_WRONLY },
+};
+
+#if MAX_FILES > 3
+/** @brief Dynamic file descriptor slots (`fd` `3..MAX_FILES-1`). */
+static file_desc_t fd_table[MAX_FILES - 3];
 #endif
+
+/** @brief Resolves descriptor index `fd` to its mutable slot (`NULL` if out of range). */
+static inline file_desc_t *fd_slot(int fd)
+{
+    if ((unsigned)fd < 3u) {
+        return &stdio_fds[fd];
+    }
+#if MAX_FILES > 3
+    if ((unsigned)fd < (unsigned)MAX_FILES) {
+        return &fd_table[fd - 3];
+    }
+#endif
+    return NULL;
+}
 
 const device_t *device_find(const char *name)
 {
@@ -42,49 +66,12 @@ const device_t *device_find(const char *name)
     return NULL;
 }
 
-#if MAX_FILES > 0
-static inline const device_t *fd_slot_dev(int fd)
-{
-    return fd_table[fd].dev;
-}
-
-static inline void fd_slot_set(int fd, const device_t *dev, uint16_t flags)
-{
-    fd_table[fd].dev   = dev;
-    fd_table[fd].flags = flags;
-}
-#endif
-
-static const device_t *fd_resolve(int fd)
-{
-#if MAX_FILES == 0
-    if (fd >= 0 && fd <= 2) {
-        const device_t *dev = tty0_cached;
-        if (!dev) {
-            dev = device_find("tty0");
-            if (dev && dev->ops) {
-                tty0_cached = dev;
-            } else {
-                dev = NULL;
-            }
-        }
-        return dev;
-    }
-    return NULL;
-#else
-    if (fd >= 0 && fd < MAX_FILES) {
-        return fd_slot_dev(fd);
-    }
-    return NULL;
-#endif
-}
-
 int io_open(const char *path, int flags)
 {
-#if MAX_FILES == 0
+#if MAX_FILES <= 3
     (void)path;
     (void)flags;
-    return -ENOMEM;
+    return -EMFILE;
 #else
     if (strncmp(path, "/dev/", 5u) != 0) {
         return -ENOENT;
@@ -97,9 +84,10 @@ int io_open(const char *path, int flags)
     uint32_t key  = critical_enter();
     int      slot = -1;
     for (int i = 3; i < MAX_FILES; i++) {
-        if (!fd_slot_dev(i)) {
-            slot = i;
-            fd_slot_set(slot, dev, (uint16_t)flags);
+        if (!fd_table[i - 3].dev) {
+            slot                  = i;
+            fd_table[i - 3].dev   = dev;
+            fd_table[i - 3].flags = (uint16_t)flags;
             break;
         }
     }
@@ -112,7 +100,8 @@ int io_open(const char *path, int flags)
         int rc = dev->ops->open(dev->ctx, flags);
         if (rc < 0) {
             key = critical_enter();
-            fd_slot_set(slot, NULL, 0u);
+            fd_table[slot - 3].dev   = NULL;
+            fd_table[slot - 3].flags = 0u;
             critical_exit(key);
             return rc;
         }
@@ -123,59 +112,47 @@ int io_open(const char *path, int flags)
 
 long io_read(int fd, void *buf, size_t count)
 {
-    const device_t *dev = fd_resolve(fd);
-    if (!dev) {
+    const file_desc_t *slot = fd_slot(fd);
+    if (!slot || !slot->dev) {
         return -EBADF;
     }
-#if MAX_FILES == 0
-    if (fd != IO_STDIN) {
-        return -EBADF;
-    }
-#else
-    uint16_t acc = fd_table[fd].flags & FD_ACCMODE;
+    uint16_t acc = slot->flags & FD_ACCMODE;
     if (acc != IO_RDONLY && acc != IO_RDWR) {
         return -EBADF;
     }
-#endif
-    if (!dev->ops->read) {
+    if (!slot->dev->ops->read) {
         return -ENOSYS;
     }
-    return dev->ops->read(dev->ctx, buf, count);
+    return slot->dev->ops->read(slot->dev->ctx, buf, count);
 }
 
 long io_write(int fd, const void *buf, size_t count)
 {
-    const device_t *dev = fd_resolve(fd);
-    if (!dev) {
+    const file_desc_t *slot = fd_slot(fd);
+    if (!slot || !slot->dev) {
         return -EBADF;
     }
-#if MAX_FILES == 0
-    if (fd == IO_STDIN) {
-        return -EBADF;
-    }
-#else
-    uint16_t acc = fd_table[fd].flags & FD_ACCMODE;
+    uint16_t acc = slot->flags & FD_ACCMODE;
     if (acc != IO_WRONLY && acc != IO_RDWR) {
         return -EBADF;
     }
-#endif
-    if (!dev->ops->write) {
+    if (!slot->dev->ops->write) {
         return -ENOSYS;
     }
-    return dev->ops->write(dev->ctx, buf, count);
+    return slot->dev->ops->write(slot->dev->ctx, buf, count);
 }
 
 int io_close(int fd)
 {
-    uint32_t        key = critical_enter();
-    const device_t *dev = fd_resolve(fd);
-    if (!dev) {
+    uint32_t     key  = critical_enter();
+    file_desc_t *slot = fd_slot(fd);
+    if (!slot || !slot->dev) {
         critical_exit(key);
         return -EBADF;
     }
-#if MAX_FILES > 0
-    fd_slot_set(fd, NULL, 0u);
-#endif
+    const device_t *dev = slot->dev;
+    slot->dev           = NULL;
+    slot->flags         = 0u;
     critical_exit(key);
 
     if (dev->ops->close) {
@@ -186,28 +163,12 @@ int io_close(int fd)
 
 int io_ioctl(int fd, unsigned long request, void *arg)
 {
-    const device_t *dev = fd_resolve(fd);
-    if (!dev) {
+    const file_desc_t *slot = fd_slot(fd);
+    if (!slot || !slot->dev) {
         return -EBADF;
     }
-    if (!dev->ops->ioctl) {
+    if (!slot->dev->ops->ioctl) {
         return -ENOSYS;
     }
-    return dev->ops->ioctl(dev->ctx, request, arg);
+    return slot->dev->ops->ioctl(slot->dev->ctx, request, arg);
 }
-
-#if MAX_FILES > 0
-static int fs_init(void)
-{
-    const device_t *tty = device_find("tty0");
-    if (tty && tty->ops) {
-        int stdio_count = MAX_FILES < 3 ? MAX_FILES : 3;
-        for (int fd = 0; fd < stdio_count; fd++) {
-            fd_slot_set(fd, tty, (uint16_t)((fd == 0) ? IO_RDONLY : IO_WRONLY));
-        }
-    }
-    return 0;
-}
-
-INIT_FS(fs_init);
-#endif

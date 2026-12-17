@@ -205,7 +205,7 @@ char *os_strchr(const char *s, int c)
  * @param n   Number of bytes to copy.
  * @return @p dst.
  */
-void *memcpy(void *dst, const void *src, size_t n) __attribute__((alias("os_memcpy")));
+void *memcpy(void *dst, const void *src, size_t n) __attribute__((alias("os_memcpy"), used));
 
 /**
  * @brief Standard symbol alias for os_memset() (satisfies compiler-emitted calls).
@@ -214,7 +214,7 @@ void *memcpy(void *dst, const void *src, size_t n) __attribute__((alias("os_memc
  * @param n   Number of bytes to set.
  * @return @p dst.
  */
-void *memset(void *dst, int c, size_t n) __attribute__((alias("os_memset")));
+void *memset(void *dst, int c, size_t n) __attribute__((alias("os_memset"), used));
 
 /**
  * @brief Standard symbol alias for os_memmove() (satisfies compiler-emitted calls).
@@ -223,7 +223,7 @@ void *memset(void *dst, int c, size_t n) __attribute__((alias("os_memset")));
  * @param n   Number of bytes to move.
  * @return @p dst.
  */
-void *memmove(void *dst, const void *src, size_t n) __attribute__((alias("os_memmove")));
+void *memmove(void *dst, const void *src, size_t n) __attribute__((alias("os_memmove"), used));
 
 /**
  * @brief Standard symbol alias for os_memcmp() (satisfies compiler-emitted calls).
@@ -232,7 +232,7 @@ void *memmove(void *dst, const void *src, size_t n) __attribute__((alias("os_mem
  * @param n Number of bytes to compare.
  * @return Difference between first mismatched bytes, or 0 if equal.
  */
-int   memcmp(const void *a, const void *b, size_t n) __attribute__((alias("os_memcmp")));
+int   memcmp(const void *a, const void *b, size_t n) __attribute__((alias("os_memcmp"), used));
 
 /**
  * @brief Standard symbol alias for os_strlen().

@@ -48,15 +48,4 @@ static long tty_write(void *ctx, const void *buf, size_t count)
 #endif
 }
 
-#if !ENABLE_DEVFS
-/* Direct stdout/stderr console output when devfs is omitted. */
-long io_write(int fd, const void *buf, size_t count)
-{
-    if (fd != IO_STDOUT && fd != IO_STDERR) {
-        return -EBADF;
-    }
-    return tty_write(NULL, buf, count);
-}
-#endif
-
 DEVICE_DEFINE_SIMPLE(tty0, "tty0", tty_read, tty_write);

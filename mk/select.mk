@@ -81,7 +81,9 @@ MAX_SPAWN_SLOTS  ?= $(if $(filter 1,$(ENABLE_APP_SPAWN)),4,0)
 ENABLE_POSIX     := $(if $(filter posix,$(OS_SERVICES)),1,0)
 ENABLE_DEVFS     := $(if $(filter devfs,$(FILESYSTEMS)),1,0)
 MAX_FILES        ?= $(if $(filter 1,$(ENABLE_DEVFS)),16,0)
-ENABLE_LIBC      := $(if $(filter libc,$(LIBS)),1,0)
+ENABLE_LIBC         := $(if $(filter libc,$(LIBS)),1,0)
+ENABLE_PRINTF_HEX   ?= 1
+ENABLE_PRINTF_WIDTH ?= 1
 
 # --- Explicit component source lists ---
 BOARD_SRCS := $(BOARD_CORE_SRCS)

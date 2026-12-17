@@ -47,6 +47,9 @@ test:
 	@./build/host/$(TOOLCHAIN)/$(BUILD)/os > $(BUILD_DIR)/sdk_test.log && cat $(BUILD_DIR)/sdk_test.log && \
 		grep -q '\[test_sdk_c\] ALL TESTS PASSED' $(BUILD_DIR)/sdk_test.log && \
 		grep -q '\[test_sdk_cpp\] ALL TESTS PASSED' $(BUILD_DIR)/sdk_test.log
+	@$(CC) $(CFLAGS) -Ilib/libc/include -Ikernel/include -Ios/include -I$(CFG_INC_DIR) -c lib/libc/src/stdio.c -o $(BUILD_DIR)/test_stdio.o
+	@$(CC) $(CFLAGS) -Ilib/libc/include -Ikernel/include -Ios/include -I$(CFG_INC_DIR) -c lib/libc/src/string.c -o $(BUILD_DIR)/test_string.o
+	@$(CC) $(CFLAGS) lib/libc/tests/test_printf.c $(BUILD_DIR)/test_stdio.o $(BUILD_DIR)/test_string.o -o $(BUILD_DIR)/test_printf && ./$(BUILD_DIR)/test_printf
 
 test-bench:
 	@+$(MAKE) --no-print-directory -C apps/example test-bench
