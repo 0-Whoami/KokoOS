@@ -1,13 +1,13 @@
 /**
- * @file include/event.h
- * @brief Atomic 32-bit event-flag bitmasks and condvar-backed event wait groups.
+ * @file os/include/os/event.h
+ * @brief Atomic lock-free event flags and kernel-native blocking @ref event_t.
  */
 
 #ifndef OS_EVENT_H
 #define OS_EVENT_H
 
 #include <kernel/config.h>
-#include <kernel/sync.h>
+#include <kernel/event.h>
 #include <kernel/task.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -19,34 +19,75 @@
 #define EVENT_STATIC_ASSERT_(cond, msg) _Static_assert(cond, msg)
 #endif
 
+/**
+ * @brief Lock-free 32-bit atomic event bitmask (non-blocking).
+ */
 typedef struct event_flags {
-    volatile uint32_t bits;
+    volatile uint32_t bits; /**< Atomically updated 32-bit flag word. */
 } event_flags_t;
 
 EVENT_STATIC_ASSERT_(sizeof(event_flags_t) == 4u, "event_flags_t must be 4 bytes");
 
+#ifdef __cplusplus
+/** @brief Zero-initializer for @ref event_flags_t. */
+#define EVENT_FLAGS_INIT {}
+#else
+/** @brief Zero-initializer for @ref event_flags_t. */
 #define EVENT_FLAGS_INIT { 0u }
+#endif
 
+/**
+ * @brief Resets lock-free event flags to 0.
+ *
+ * @param[out] ev Flag word to initialize.
+ */
 static inline void event_flags_init(event_flags_t *ev)
 {
     __atomic_store_n(&ev->bits, 0u, __ATOMIC_RELAXED);
 }
 
+/**
+ * @brief Atomically sets `mask` bits and returns the previous bitmask.
+ *
+ * @param[in,out] ev   Flag word.
+ * @param[in]     mask Bits to set.
+ * @return Previous flag bitmask before setting `mask`.
+ */
 static inline uint32_t event_flags_set(event_flags_t *ev, uint32_t mask)
 {
     return __atomic_fetch_or(&ev->bits, mask, __ATOMIC_RELEASE);
 }
 
+/**
+ * @brief Atomically clears `mask` bits and returns the previous bitmask.
+ *
+ * @param[in,out] ev   Flag word.
+ * @param[in]     mask Bits to clear.
+ * @return Previous flag bitmask before clearing `mask`.
+ */
 static inline uint32_t event_flags_clear(event_flags_t *ev, uint32_t mask)
 {
     return __atomic_fetch_and(&ev->bits, ~mask, __ATOMIC_ACQ_REL);
 }
 
+/**
+ * @brief Atomically reads the current lock-free flag bitmask.
+ *
+ * @param[in] ev Flag word.
+ * @return Current flag bitmask.
+ */
 static inline uint32_t event_flags_get(const event_flags_t *ev)
 {
     return __atomic_load_n(&ev->bits, __ATOMIC_ACQUIRE);
 }
 
+/**
+ * @brief Non-blocking attempt to atomically consume any bit present in `mask`.
+ *
+ * @param[in,out] ev   Flag word.
+ * @param[in]     mask Bits to test and clear if any is set.
+ * @return Matched bits cleared from `ev`, or `0` if none were set.
+ */
 static inline uint32_t event_flags_try_take_any(event_flags_t *ev, uint32_t mask)
 {
     uint32_t cur = __atomic_load_n(&ev->bits, __ATOMIC_RELAXED);
@@ -62,6 +103,13 @@ static inline uint32_t event_flags_try_take_any(event_flags_t *ev, uint32_t mask
     }
 }
 
+/**
+ * @brief Non-blocking attempt to atomically consume all bits in `mask`.
+ *
+ * @param[in,out] ev   Flag word.
+ * @param[in]     mask Non-zero bitmask required.
+ * @return `mask` if all bits were set and cleared, or `0` otherwise.
+ */
 static inline uint32_t event_flags_try_take_all(event_flags_t *ev, uint32_t mask)
 {
     if (mask == 0u) {
@@ -78,117 +126,5 @@ static inline uint32_t event_flags_try_take_all(event_flags_t *ev, uint32_t mask
         }
     }
 }
-
-static inline uint32_t event_flags_wait_any(event_flags_t *ev, uint32_t mask)
-{
-    if (mask == 0u) {
-        return 0u;
-    }
-    for (;;) {
-        uint32_t got = event_flags_try_take_any(ev, mask);
-        if (got != 0u) {
-            return got;
-        }
-        task_yield();
-    }
-}
-
-static inline uint32_t event_flags_wait_all(event_flags_t *ev, uint32_t mask)
-{
-    if (mask == 0u) {
-        return 0u;
-    }
-    for (;;) {
-        uint32_t got = event_flags_try_take_all(ev, mask);
-        if (got != 0u) {
-            return got;
-        }
-        task_yield();
-    }
-}
-
-#if ENABLE_SYNC && ENABLE_CONDVAR
-
-typedef struct event_wait_group {
-    uint32_t bits;
-    mutex_t  lock;
-    cond_t   cond;
-} event_wait_group_t;
-
-#define EVENT_WAIT_GROUP_INIT { 0u, MUTEX_INITIALIZER, COND_INITIALIZER }
-
-static inline int event_wait_group_init(event_wait_group_t *wg)
-{
-    wg->bits = 0u;
-    int rc   = mutex_init(&wg->lock);
-    if (rc != EOK) {
-        return rc;
-    }
-    rc = cond_init(&wg->cond);
-    if (rc != EOK) {
-        (void)mutex_destroy(&wg->lock);
-    }
-    return rc;
-}
-
-static inline void event_wait_group_destroy(event_wait_group_t *wg)
-{
-    (void)cond_destroy(&wg->cond);
-    (void)mutex_destroy(&wg->lock);
-}
-
-static inline void event_wait_group_set(event_wait_group_t *wg, uint32_t mask)
-{
-    (void)mutex_lock(&wg->lock);
-    wg->bits |= mask;
-    (void)cond_broadcast(&wg->cond);
-    (void)mutex_unlock(&wg->lock);
-}
-
-static inline void event_wait_group_clear(event_wait_group_t *wg, uint32_t mask)
-{
-    (void)mutex_lock(&wg->lock);
-    wg->bits &= ~mask;
-    (void)mutex_unlock(&wg->lock);
-}
-
-static inline uint32_t event_wait_group_get(event_wait_group_t *wg)
-{
-    (void)mutex_lock(&wg->lock);
-    uint32_t bits = wg->bits;
-    (void)mutex_unlock(&wg->lock);
-    return bits;
-}
-
-static inline uint32_t event_wait_group_wait_any(event_wait_group_t *wg, uint32_t mask)
-{
-    if (mask == 0u) {
-        return 0u;
-    }
-    (void)mutex_lock(&wg->lock);
-    while ((wg->bits & mask) == 0u) {
-        (void)cond_wait(&wg->cond, &wg->lock);
-    }
-    uint32_t matched = wg->bits & mask;
-    wg->bits &= ~matched;
-    (void)mutex_unlock(&wg->lock);
-    return matched;
-}
-
-static inline uint32_t event_wait_group_wait_all(event_wait_group_t *wg, uint32_t mask)
-{
-    if (mask == 0u) {
-        return 0u;
-    }
-    (void)mutex_lock(&wg->lock);
-    while ((wg->bits & mask) != mask) {
-        (void)cond_wait(&wg->cond, &wg->lock);
-    }
-    wg->bits &= ~mask;
-    (void)mutex_unlock(&wg->lock);
-    return mask;
-}
-
-#endif /* ENABLE_SYNC && ENABLE_CONDVAR */
 
 #endif /* OS_EVENT_H */
