@@ -1,6 +1,7 @@
 LIBS_VALID := libc
 
-LIB_SRCS_libc := lib/libc/stdio.c lib/libc/stdlib.c lib/libc/string.c
+LIB_SRCS_libc := lib/libc/src/stdio.c lib/libc/src/stdlib.c lib/libc/src/string.c
+LIBC_INC_DIR  := lib/libc/include
 
-LIBC_REQUIRES :=
+LIBC_REQUIRES := kernel os
 LIBC_KEYS     := ENABLE_LIBC ENABLE_PRINTF_64 PRINTF_BUF_SIZE

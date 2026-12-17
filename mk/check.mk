@@ -17,8 +17,8 @@ check-apps:
 	done
 	@printf '  APPS OK (%s)\n' '$(if $(strip $(APPS)),$(APPS),(none))'
 
-check-map: $(BUILD_DIR)/.build.sig $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(if $(LDSCRIPT),$(LDSCRIPT),)
-	@$(CC) $(LDFLAGS) -Wl,-Map=$(BUILD_DIR)/os.map $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDLIBS) -o $(OUT_BIN)
+check-map: $(BUILD_DIR)/.build.sig $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDS_FILES)
+	@$(CC) $(LDFLAGS) $(LDS_SEARCH_FLAG) -Wl,-Map=$(BUILD_DIR)/os.map $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDLIBS) -o $(OUT_BIN)
 	@for s in .text .data .bss; do \
 		grep -q "^$$s[[:space:]]" $(BUILD_DIR)/os.map || { printf "Missing section %s in map\n" "$$s" >&2; exit 1; }; \
 	done
@@ -28,9 +28,10 @@ check-map: $(BUILD_DIR)/.build.sig $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(i
 	@echo "  MAP OK ($(BUILD_DIR)/os.map)"
 
 check-boundaries:
-	@! grep -rnE '#include.*(usr/|os/|drivers/|fs/|lib/|include/|pthread\.h|errno\.h)' kernel/src kernel/modules kernel/include kernel/arch
-	@! grep -rnE '#include.*(kernel/|sched\.h|arch\.h|kernel_config\.h|kernel_status\.h)' include/
-	@! grep -rnE '#include.*(kernel/|sched\.h|arch\.h)' drivers/ fs/ lib/
+	@! grep -rnE '#include.*(usr/|os/|drivers/|fs/|lib/|boards/|pthread\.h|errno\.h)' kernel/src kernel/include kernel/arch
+	@! grep -rnE '#include.*(drivers/|fs/|lib/)' os/
+	@! grep -rnE '#include.*(kernel/internal/|sched\.h|arch\.h)' drivers/ fs/ lib/
+	@! grep -rnE '#include.*(kernel/internal/|sched\.h|arch\.h)' apps/example/src apps/example/tests apps/example/benchmark/ports/kokoos tests/
 	@echo "  BOUNDARIES OK"
 
 test:

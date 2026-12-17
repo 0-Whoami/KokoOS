@@ -48,7 +48,7 @@ docs:
 	@$(call MKDIR_P,build/docs)
 	@command -v doxygen >/dev/null || { echo "doxygen is required for 'make docs'" >&2; exit 1; }
 	@command -v dot >/dev/null || { echo "Graphviz dot is required for 'make docs'" >&2; exit 1; }
-	doxygen Doxyfile
+	doxygen docs/Doxyfile
 	@test -s build/docs/html/index.html
 
 check-docs:

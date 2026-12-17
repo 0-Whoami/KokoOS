@@ -7,6 +7,8 @@ OUT_BIN        := $(BUILD_DIR)/os$(HOST_EXE_EXT)
 
 BOARD_CORE_SRCS  :=
 BOARD_TIMER_SRCS :=
+BOARD_TTY_SRCS   := boards/host/src/tty_host.c
+BOARD_INC_DIR    := boards/host/include
 
 TARGET_ARMV7EM     := 0
 COUNTER_HZ         ?= 1000000ULL

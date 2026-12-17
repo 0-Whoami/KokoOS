@@ -2,11 +2,12 @@ CPU_ARCH       := arm/armv7em
 CROSS_COMPILE  ?= arm-none-eabi-
 LLVM_TRIPLE    ?= armv7em-none-eabihf
 ARCH_CPU_FLAGS := -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
-LDSCRIPT       := boards/armv7em_qemu/memory.ld
+LDSCRIPT       := boards/armv7em_qemu/link.ld
 OUT_BIN        := $(BUILD_DIR)/os.elf
 
-BOARD_CORE_SRCS  := boards/armv7em_qemu/startup.c
-BOARD_TIMER_SRCS := boards/armv7em_qemu/timer.c
+BOARD_CORE_SRCS  := boards/armv7em_qemu/src/startup.c
+BOARD_TIMER_SRCS := boards/armv7em_qemu/src/timer.c
+BOARD_INC_DIR    := boards/armv7em_qemu/include
 
 TARGET_ARMV7EM     := 1
 COUNTER_HZ         ?= 25000000ULL

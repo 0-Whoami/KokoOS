@@ -10,33 +10,42 @@ SDK_OS_LIB    := $(BUILD_DIR)/libos.a
 SDK_LDS_NAME  := $(if $(LDSCRIPT),$(notdir $(LDSCRIPT)),)
 SDK_DOC_FILES := $(if $(filter sdk check-sdk check-reproducible,$(MAKECMDGOALS)),$(shell find docs -type f),)
 
+SDK_LIBC_CPPFLAG  := $(if $(filter-out host,$(CPU_ARCH)),$(if $(filter 1,$(ENABLE_LIBC)), -isystem $$(SDK_ROOT)/include/libc,),)
+SDK_POSIX_CPPFLAG := $(if $(filter 1,$(ENABLE_POSIX)), -isystem $$(SDK_ROOT)/include/posix,)
+
 $(SDK_OS_LIB): $(BUILD_DIR)/.build.sig $(COMP_OBJS)
 	@$(call MKDIR_P,$(dir $@))
 	@rm -f $@
 	@$(AR) rcs $@ $(COMP_OBJS)
 
-$(SDK_ARCHIVE): $(BUILD_DIR)/.build.sig $(SDK_OS_LIB) $(KERNEL_LIB) $(CFG_INC_DIR)/config.h $(if $(LDSCRIPT),$(LDSCRIPT),) $(wildcard include/*.h include/*.hpp include/posix/*.h) kernel/include/sync_storage.h $(SDK_DOC_FILES)
+$(SDK_ARCHIVE): $(BUILD_DIR)/.build.sig $(SDK_OS_LIB) $(KERNEL_LIB) $(CFG_INC_DIR)/config.h $(LDS_FILES) $(wildcard os/include/os/*.h os/include/os/*.hpp kernel/include/kernel/*.h lib/libc/include/*.h lib/posix/include/*.h) $(SDK_DOC_FILES)
 	@rm -rf $(SDK_STAGE)
-	@$(call MKDIR_P,$(SDK_STAGE)/include $(SDK_STAGE)/config_include $(SDK_STAGE)/lib $(SDK_STAGE)/ld)
-	@cp include/*.h $(SDK_STAGE)/include/
-	@cp include/*.hpp $(SDK_STAGE)/include/
-	@if [ "$(ENABLE_SYNC)" = "1" ]; then cp kernel/include/sync_storage.h $(SDK_STAGE)/include/; fi
+	@$(call MKDIR_P,$(SDK_STAGE)/include/kernel $(SDK_STAGE)/include/os $(SDK_STAGE)/config_include $(SDK_STAGE)/lib $(SDK_STAGE)/ld)
+	@cp kernel/include/kernel/*.h $(SDK_STAGE)/include/kernel/
+	@cp os/include/os/*.h $(SDK_STAGE)/include/os/
+	@cp os/include/os/*.hpp $(SDK_STAGE)/include/os/
+	@if [ "$(ENABLE_LIBC)" = "1" ]; then \
+		mkdir -p $(SDK_STAGE)/include/libc && cp lib/libc/include/*.h $(SDK_STAGE)/include/libc/; \
+	fi
 	@if [ "$(ENABLE_POSIX)" = "1" ]; then \
-		mkdir -p $(SDK_STAGE)/include/posix && cp include/posix/*.h $(SDK_STAGE)/include/posix/; \
+		mkdir -p $(SDK_STAGE)/include/posix && cp lib/posix/include/*.h $(SDK_STAGE)/include/posix/; \
 	fi
 	@cp -R docs $(SDK_STAGE)/
 	@cp $(CFG_INC_DIR)/config.h $(SDK_STAGE)/config_include/config.h
 	@cp $(SDK_OS_LIB) $(SDK_STAGE)/lib/libos.a
 	@cp $(KERNEL_LIB) $(SDK_STAGE)/lib/libkernel.a
-	@if [ -n "$(LDSCRIPT)" ]; then cp $(LDSCRIPT) $(SDK_STAGE)/ld/$(SDK_LDS_NAME); fi
+	@if [ -n "$(LDSCRIPT)" ]; then \
+		cp $(LDSCRIPT) $(SDK_STAGE)/ld/$(SDK_LDS_NAME) && \
+		cp boards/common/sections_ro.ld boards/common/sections_bss.ld $(SDK_STAGE)/ld/; \
+	fi
 	@{ \
 		printf '# Auto-generated KokoOS SDK contract (TARGET=%s BUILD=%s)\n' '$(TARGET)' '$(BUILD)'; \
 		printf 'SDK_CC       := %s\n' '$(CC)'; \
 		printf 'SDK_CXX      := %s\n' '$(CXX)'; \
 		printf 'SDK_CFLAGS   := %s\n' '$(CFLAGS)'; \
 		printf 'SDK_CXXFLAGS := %s\n' '$(CXXFLAGS)'; \
-		printf 'SDK_LDFLAGS  := %s\n' '$(LDFLAGS)'; \
-		printf 'SDK_CPPFLAGS := -I$$(SDK_ROOT)/config_include -I$$(SDK_ROOT)/include%s\n' '$(if $(filter 1,$(ENABLE_POSIX)), -I$$(SDK_ROOT)/include/posix,)'; \
+		printf 'SDK_LDFLAGS  := %s%s\n' '$(LDFLAGS)' '$(if $(LDSCRIPT), -L$$(SDK_ROOT)/ld,)'; \
+		printf 'SDK_CPPFLAGS := -I$$(SDK_ROOT)/config_include -I$$(SDK_ROOT)/include%s%s\n' '$(SDK_LIBC_CPPFLAG)' '$(SDK_POSIX_CPPFLAG)'; \
 		printf 'SDK_LIBS     := -Wl,--whole-archive $$(SDK_ROOT)/lib/libos.a -Wl,--no-whole-archive $$(SDK_ROOT)/lib/libkernel.a %s\n' '$(LDLIBS)'; \
 		if [ -n "$(SDK_LDS_NAME)" ]; then \
 			printf 'SDK_LDSCRIPT := $$(SDK_ROOT)/ld/%s\n' '$(SDK_LDS_NAME)'; \
@@ -73,25 +82,34 @@ check-sdk: $(SDK_ARCHIVE)
 	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/kokoos-sdk-check.XXXXXX"); \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	tar -xzf "$(abspath $(SDK_ARCHIVE))" -C "$$tmp"; \
-	! find "$$tmp/$(SDK_NAME)/include" -name '*.h' | grep -qE '/(sched|arch|kernel_.*|accel)\.h$$'; \
-	for header in include/*.h include/*.hpp; do \
+	test ! -d "$$tmp/$(SDK_NAME)/include/kernel/internal"; \
+	for header in kernel/include/kernel/*.h; do \
 		[ -f "$$header" ] || continue; \
 		name=$$(basename "$$header"); \
-		cmp -s "$$header" "$$tmp/$(SDK_NAME)/include/$$name" || { printf 'SDK header mismatch or omission: %s\n' "$$header" >&2; exit 1; }; \
+		cmp -s "$$header" "$$tmp/$(SDK_NAME)/include/kernel/$$name" || { printf 'SDK kernel header mismatch or omission: %s\n' "$$header" >&2; exit 1; }; \
 	done; \
-	if [ "$(ENABLE_POSIX)" = 1 ]; then \
-		for header in include/posix/*.h; do \
+	for header in os/include/os/*.h os/include/os/*.hpp; do \
+		[ -f "$$header" ] || continue; \
+		name=$$(basename "$$header"); \
+		cmp -s "$$header" "$$tmp/$(SDK_NAME)/include/os/$$name" || { printf 'SDK os header mismatch or omission: %s\n' "$$header" >&2; exit 1; }; \
+	done; \
+	if [ "$(ENABLE_LIBC)" = 1 ]; then \
+		for header in lib/libc/include/*.h; do \
 			[ -f "$$header" ] || continue; \
 			name=$$(basename "$$header"); \
-			cmp -s "$$header" "$$tmp/$(SDK_NAME)/include/posix/$$name" || { printf 'SDK header mismatch or omission: %s\n' "$$header" >&2; exit 1; }; \
+			cmp -s "$$header" "$$tmp/$(SDK_NAME)/include/libc/$$name" || { printf 'SDK libc header mismatch or omission: %s\n' "$$header" >&2; exit 1; }; \
+		done; \
+	else \
+		test ! -d "$$tmp/$(SDK_NAME)/include/libc"; \
+	fi; \
+	if [ "$(ENABLE_POSIX)" = 1 ]; then \
+		for header in lib/posix/include/*.h; do \
+			[ -f "$$header" ] || continue; \
+			name=$$(basename "$$header"); \
+			cmp -s "$$header" "$$tmp/$(SDK_NAME)/include/posix/$$name" || { printf 'SDK posix header mismatch or omission: %s\n' "$$header" >&2; exit 1; }; \
 		done; \
 	else \
 		test ! -d "$$tmp/$(SDK_NAME)/include/posix"; \
-	fi; \
-	if [ "$(ENABLE_SYNC)" = 1 ]; then \
-		cmp -s kernel/include/sync_storage.h "$$tmp/$(SDK_NAME)/include/sync_storage.h" || { printf 'SDK header mismatch or omission: sync_storage.h\n' >&2; exit 1; }; \
-	else \
-		test ! -f "$$tmp/$(SDK_NAME)/include/sync_storage.h"; \
 	fi; \
 	cp -R "$(CURDIR)/tests/sdk-consumer" "$$tmp/consumer"; \
 	$(MAKE) --no-print-directory -C "$$tmp/consumer" \

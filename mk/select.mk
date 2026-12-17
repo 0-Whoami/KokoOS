@@ -17,9 +17,10 @@ MODULE_MANIFESTS := \
 	boards/$(TARGET)/board.mk \
 	kernel/module.mk \
 	os/module.mk \
-	drivers/module.mk \
-	fs/module.mk \
-	lib/libc/module.mk
+	drivers/tty/module.mk \
+	fs/devfs/module.mk \
+	lib/libc/module.mk \
+	lib/posix/module.mk
 
 $(foreach m,$(MODULE_MANIFESTS),$(if $(wildcard $(m)),,$(error Missing build manifest '$(m)')))
 
@@ -27,9 +28,10 @@ include boards/$(TARGET)/board.mk
 include mk/toolchain.mk
 include kernel/module.mk
 include os/module.mk
-include drivers/module.mk
-include fs/module.mk
+include drivers/tty/module.mk
+include fs/devfs/module.mk
 include lib/libc/module.mk
+include lib/posix/module.mk
 
 VALID_KMODS       := $(KERNEL_VALID_MODULES)
 VALID_OS_SERVICES := $(OS_VALID_SERVICES)
@@ -85,6 +87,10 @@ ENABLE_LIBC      := $(if $(filter libc,$(LIBS)),1,0)
 BOARD_SRCS := $(BOARD_CORE_SRCS)
 ifneq ($(CPU_ARCH),host)
 BOARD_SRCS += $(BOARD_TIMER_SRCS)
+else
+ifneq ($(filter tty,$(DRIVERS)),)
+BOARD_SRCS += $(BOARD_TTY_SRCS)
+endif
 endif
 
 OS_SRCS := $(OS_CORE_SRCS)
@@ -95,10 +101,10 @@ ifneq ($(strip $(APPS)$(filter hooks app_spawn,$(OS_SERVICES))),)
 OS_SRCS += $(OS_APPS_SRCS)
 endif
 ifeq ($(ENABLE_POSIX),1)
-OS_SRCS += $(OS_POSIX_SRCS)
+OS_SRCS += $(POSIX_SRCS)
 endif
 
-DRIVER_SRCS := $(foreach d,$(DRIVERS),$(DRIVER_SRCS_$(d)) $(if $(filter host,$(CPU_ARCH)),$(DRIVER_HOST_SRCS_$(d)),))
+DRIVER_SRCS := $(foreach d,$(DRIVERS),$(DRIVER_SRCS_$(d)))
 FS_SRCS     := $(foreach f,$(FILESYSTEMS),$(FS_SRCS_$(f)))
 LIB_SRCS    := $(foreach l,$(LIBS),$(LIB_SRCS_$(l)))
 

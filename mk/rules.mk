@@ -1,9 +1,18 @@
-# Non-recursive root compilation, kernel archive, app sub-builds, and firmware link.
+# Non-recursive root compilation with per-module -I isolation, kernel archive, and firmware link.
 
-POSIX_INC_FLAG   := $(if $(filter 1,$(ENABLE_POSIX)),-I$(CURDIR)/include/posix,)
-PUB_INC_FLAGS    := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/include $(POSIX_INC_FLAG)
-OS_INC_FLAGS     := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/include $(POSIX_INC_FLAG)
-KERNEL_INC_FLAGS := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include
+LIBC_ISYS_FLAG := $(if $(filter-out host,$(CPU_ARCH)),$(if $(filter 1,$(ENABLE_LIBC)),-isystem $(CURDIR)/$(LIBC_INC_DIR),),)
+POSIX_INC_FLAG := $(if $(filter 1,$(ENABLE_POSIX)),-isystem $(CURDIR)/$(POSIX_INC_DIR),)
+
+KERNEL_INC_FLAGS     := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include
+BOARD_INC_FLAGS      := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/$(BOARD_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/$(OS_INC_DIR) $(LIBC_ISYS_FLAG)
+OS_INC_FLAGS         := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/$(OS_INC_DIR) -I$(CURDIR)/kernel/include $(LIBC_ISYS_FLAG)
+DRV_INC_FLAGS        := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/$(OS_INC_DIR) -I$(CURDIR)/$(BOARD_INC_DIR) $(LIBC_ISYS_FLAG)
+FS_INC_FLAGS         := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/$(OS_INC_DIR) $(LIBC_ISYS_FLAG)
+LIBC_SELF_INC_FLAGS  := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/$(LIBC_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/$(OS_INC_DIR)
+POSIX_SELF_INC_FLAGS := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/$(POSIX_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/$(OS_INC_DIR) $(LIBC_ISYS_FLAG)
+APP_INC_FLAGS        := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/$(OS_INC_DIR) $(LIBC_ISYS_FLAG) $(POSIX_INC_FLAG)
+LDS_SEARCH_FLAG      := $(if $(LDSCRIPT),-L$(CURDIR)/boards/common,)
+LDS_FILES            := $(if $(LDSCRIPT),$(LDSCRIPT) boards/common/sections_ro.ld boards/common/sections_bss.ld,)
 
 KERNEL_C_CORE_OBJS := $(patsubst kernel/%.c,$(KERNEL_DIR)/obj/%.o,$(KERNEL_C_CORE_SRCS))
 KERNEL_ARCH_C_OBJS := $(patsubst kernel/%.c,$(KERNEL_DIR)/obj/%.o,$(KERNEL_ARCH_C_SRCS))
@@ -36,23 +45,19 @@ $(KERNEL_LIB): $(KERNEL_OBJS)
 	@rm -f $@
 	@$(AR) rcs $@ $^
 
-$(OBJ_DIR)/boards/%: EXTRA_INC := $(OS_INC_FLAGS)
-$(OBJ_DIR)/os/%: EXTRA_INC := $(OS_INC_FLAGS)
-$(OBJ_DIR)/drivers/%: EXTRA_INC := $(PUB_INC_FLAGS)
-$(OBJ_DIR)/fs/%: EXTRA_INC := $(PUB_INC_FLAGS)
-$(OBJ_DIR)/lib/%: EXTRA_INC := $(PUB_INC_FLAGS)
+$(OBJ_DIR)/boards/%:    EXTRA_INC := $(BOARD_INC_FLAGS)
+$(OBJ_DIR)/os/%:        EXTRA_INC := $(OS_INC_FLAGS)
+$(OBJ_DIR)/drivers/%:   EXTRA_INC := $(DRV_INC_FLAGS)
+$(OBJ_DIR)/fs/%:        EXTRA_INC := $(FS_INC_FLAGS)
+$(OBJ_DIR)/lib/libc/%:  EXTRA_INC := $(LIBC_SELF_INC_FLAGS)
+$(OBJ_DIR)/lib/posix/%: EXTRA_INC := $(POSIX_SELF_INC_FLAGS)
 
-$(OBJ_DIR)/drivers/tty_host.o: drivers/tty_host.c $(CFG_INC_DIR)/config.h $(BUILD_DIR)/.build.sig
+$(OBJ_DIR)/lib/libc/src/string.o: lib/libc/src/string.c $(CFG_INC_DIR)/config.h $(BUILD_DIR)/.build.sig
 	@$(call MKDIR_P,$(dir $@))
 	@echo "  CC  $<"
-	@$(CC) $(HAL_CFLAGS) -I$(CURDIR)/$(CFG_INC_DIR) -MMD -MP -c $< -o $@
+	@$(CC) $(CFLAGS) $(LIBC_STR_CFLAGS) $(LIBC_SELF_INC_FLAGS) -MMD -MP -c $< -o $@
 
-$(OBJ_DIR)/lib/libc/string.o: lib/libc/string.c $(CFG_INC_DIR)/config.h $(BUILD_DIR)/.build.sig
-	@$(call MKDIR_P,$(dir $@))
-	@echo "  CC  $<"
-	@$(CC) $(CFLAGS) $(LIBC_STR_CFLAGS) $(PUB_INC_FLAGS) -MMD -MP -c $< -o $@
-
-$(filter-out $(OBJ_DIR)/drivers/tty_host.o $(OBJ_DIR)/lib/libc/string.o,$(COMP_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h $(BUILD_DIR)/.build.sig
+$(filter-out $(OBJ_DIR)/lib/libc/src/string.o,$(COMP_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h $(BUILD_DIR)/.build.sig
 	@$(call MKDIR_P,$(dir $@))
 	@echo "  CC  $<"
 	@$(CC) $(CFLAGS) $(EXTRA_INC) -MMD -MP -c $< -o $@
@@ -67,12 +72,12 @@ $(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_LD       := $(LD)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_CFLAGS   := $(CFLAGS)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_CXXFLAGS := $(CXXFLAGS)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_ASFLAGS  := $(ASFLAGS)
-$(BUILD_DIR)/apps/$(1)/app_$(1).o: export SDK_FLAGS       := $(PUB_INC_FLAGS) $(if $(filter sync,$(KERNEL_MODULES)),-I$(CURDIR)/kernel/include,)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export SDK_FLAGS       := $(APP_INC_FLAGS)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_OUT         := $(CURDIR)/$(BUILD_DIR)/apps/$(1)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_OBJECT      := $(CURDIR)/$(BUILD_DIR)/apps/$(1)/app_$(1).o
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_NAME        := $(1)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_CFLAGS      := $(if $(filter example,$(1)),$(if $(filter 1,$(EXAMPLE_BENCHMARK)),-DEXAMPLE_BENCHMARK=1,$(if $(filter 1,$(EXAMPLE_TESTS)),-DEXAMPLE_TESTS=1,)),)
-$(BUILD_DIR)/apps/$(1)/app_$(1).o: $(CFG_INC_DIR)/config.h $(BUILD_DIR)/.build.sig $(wildcard include/*.h) $(wildcard apps/$(1)/Makefile apps/$(1)/src/*.c apps/$(1)/src/*.cpp apps/$(1)/src/*.h apps/$(1)/src/*.S apps/$(1)/tests/*.c apps/$(1)/tests/*.cpp apps/$(1)/benchmark/*.c apps/$(1)/benchmark/*.h apps/$(1)/benchmark/ports/kokoos/*.c)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: $(CFG_INC_DIR)/config.h $(BUILD_DIR)/.build.sig $(wildcard os/include/os/*.h kernel/include/kernel/*.h) $(wildcard apps/$(1)/Makefile apps/$(1)/src/*.c apps/$(1)/src/*.cpp apps/$(1)/src/*.h apps/$(1)/src/*.S apps/$(1)/tests/*.c apps/$(1)/tests/*.cpp apps/$(1)/benchmark/*.c apps/$(1)/benchmark/*.h apps/$(1)/benchmark/ports/kokoos/*.c)
 	@$(call MKDIR_P,$$(dir $$@))
 	@echo "  APP  $(1)"
 	@+$(MAKE) --no-print-directory -C apps/$(1)
@@ -81,9 +86,9 @@ $(foreach a,$(APPS),$(eval $(call APP_RULE,$(a))))
 
 apps-build: $(APP_OBJECTS)
 
-$(OUT_BIN): $(BUILD_DIR)/.build.sig $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(if $(LDSCRIPT),$(LDSCRIPT),)
+$(OUT_BIN): $(BUILD_DIR)/.build.sig $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDS_FILES)
 	@echo "  LD  $@"
-	@$(CC) $(LDFLAGS) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDLIBS) -o $@
+	@$(CC) $(LDFLAGS) $(LDS_SEARCH_FLAG) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDLIBS) -o $@
 ifneq ($(CPU_ARCH),host)
 	@$(OBJCOPY) -O binary $@ $(BUILD_DIR)/os.bin
 endif

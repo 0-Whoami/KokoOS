@@ -3,16 +3,16 @@
  * @brief External SDK consumer smoke application built solely against an unpacked SDK archive.
  */
 
-#include <app.h>
-#include <spsc.h>
-#include <status.h>
+#include <kernel/status.h>
+#include <os/app.h>
+#include <os/spsc.h>
+#include <os/task.h>
 #include <stdio.h>
-#include <task.h>
 
 int sdk_cpp_consumer(void);
 
 #if ENABLE_SYNC
-#include <sync.h>
+#include <os/sync.h>
 static os_mutex_t g_sdk_mtx;
 #endif
 
