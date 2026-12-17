@@ -1,13 +1,13 @@
 # Verification, test, size, and run/QEMU targets.
 
 check-config: $(CFG_INC_DIR)/config.h
-	@printf '#include "kernel_config.h"\nint ok = 1;\n' | \
+	@printf '#include <kernel/config.h>\nint ok = 1;\n' | \
 		$(CC) $(CFLAGS) $(KERNEL_INC_FLAGS) -fsyntax-only -x c -
-	@printf '#include "kernel_config.h"\n#undef COUNTER_BITS\n#define COUNTER_BITS 64\n#include "config_check.h"\n' | \
+	@printf '#include <kernel/config.h>\n#undef COUNTER_BITS\n#define COUNTER_BITS 64\n#undef CONFIG_CHECK_H\n#include <kernel/config_check.h>\n' | \
 		$(CC) $(CFLAGS) $(KERNEL_INC_FLAGS) -fsyntax-only -x c -
-	@! printf '#include "kernel_config.h"\n#undef COUNTER_BITS\n#define COUNTER_BITS 16\n#undef CONFIG_CHECK_H\n#include "config_check.h"\n' | \
+	@! printf '#include <kernel/config.h>\n#undef COUNTER_BITS\n#define COUNTER_BITS 16\n#undef CONFIG_CHECK_H\n#include <kernel/config_check.h>\n' | \
 		$(CC) $(CFLAGS) $(KERNEL_INC_FLAGS) -fsyntax-only -x c - 2>/dev/null
-	@! printf '#include "kernel_config.h"\n#undef MAX_TASKS\n#define MAX_TASKS 1\n#undef CONFIG_CHECK_H\n#include "config_check.h"\n' | \
+	@! printf '#include <kernel/config.h>\n#undef MAX_TASKS\n#define MAX_TASKS 1\n#undef CONFIG_CHECK_H\n#include <kernel/config_check.h>\n' | \
 		$(CC) $(CFLAGS) $(KERNEL_INC_FLAGS) -fsyntax-only -x c - 2>/dev/null
 	@printf '  CONFIG OK (TARGET=%s BUILD=%s TOOLCHAIN=%s)\n' '$(TARGET)' '$(BUILD)' '$(TOOLCHAIN)'
 
