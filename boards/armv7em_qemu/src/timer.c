@@ -1,6 +1,6 @@
 /**
- * @file boards/armv7em_qemu/timer.c
- * @brief MPS2-AN386 CMSDK APB Dual-Timer backend for 64-bit monotonic time and one-shot deadlines.
+ * @file boards/armv7em_qemu/src/timer.c
+ * @brief MPS2-AN386 CMSDK APB Dual-Timer backend for monotonic time and one-shot deadlines.
  */
 
 #include <kernel/internal/arch.h>
@@ -31,18 +31,23 @@
 #define DTIMER_CTRL_PERIODIC (1u << 6)
 #define DTIMER_CTRL_ENABLE   (1u << 7)
 
+#define TIMER_MAX_LOAD    0xFFFFFFFFu
+
 #define DUALTIMER_IRQ     10u
 #define NVIC_ISER0        (*(volatile uint32_t *)0xE000E100u)
 #define NVIC_ICPR0        (*(volatile uint32_t *)0xE000E280u)
 #define NVIC_IPR2         (*(volatile uint32_t *)0xE000E408u)
 #define NVIC_STIR         (*(volatile uint32_t *)0xE000EF00u)
 
-static volatile uint32_t wrap_epoch;
-static volatile uint8_t  deadline_pending_sw;
+static volatile uint8_t deadline_pending_sw;
+
+#if COUNTER_BITS == 32
+
+_Static_assert(TICK_MAX_DELAY <= TIMER_MAX_LOAD,
+               "TICK_MAX_DELAY must fit in 32-bit DTIMER2_LOAD");
 
 void board_timer_init(void)
 {
-    wrap_epoch          = 0u;
     deadline_pending_sw = 0u;
 
     DTIMER1_CTRL   = 0u;
@@ -55,12 +60,84 @@ void board_timer_init(void)
     NVIC_ICPR0 = (1u << DUALTIMER_IRQ);
     NVIC_ISER0 = (1u << DUALTIMER_IRQ);
 
-    /* Timer 1: 32-bit free-running periodic wrap counter at COUNTER_HZ. */
-    DTIMER1_LOAD = 0xFFFFFFFFu;
+    /* Timer 1: 32-bit free-running periodic counter at COUNTER_HZ (no wrap IRQ needed). */
+    DTIMER1_LOAD = TIMER_MAX_LOAD;
+    DTIMER1_CTRL = DTIMER_CTRL_ENABLE | DTIMER_CTRL_PERIODIC | DTIMER_CTRL_32BIT;
+}
+
+tick_t board_counter_read(void)
+{
+    return (tick_t)(TIMER_MAX_LOAD - DTIMER1_VALUE);
+}
+
+void board_deadline_set(tick_t abs_tick)
+{
+    tick_t now    = board_counter_read();
+    DTIMER2_CTRL   = 0u;
+    DTIMER2_INTCLR = 1u;
+
+    stick_t delta = (stick_t)(abs_tick - now);
+    if (delta <= 0) {
+        deadline_pending_sw = 1u;
+        NVIC_STIR           = DUALTIMER_IRQ;
+        return;
+    }
+
+    deadline_pending_sw = 0u;
+    DTIMER2_LOAD        = (uint32_t)delta;
+    DTIMER2_CTRL        = DTIMER_CTRL_ENABLE | DTIMER_CTRL_ONESHOT | DTIMER_CTRL_INTEN | DTIMER_CTRL_32BIT;
+}
+
+void board_deadline_disable(void)
+{
+    deadline_pending_sw = 0u;
+    DTIMER2_CTRL        = 0u;
+    DTIMER2_INTCLR      = 1u;
+}
+
+int board_deadline_pending(void)
+{
+    return (deadline_pending_sw != 0u) || ((DTIMER2_RIS & 1u) != 0u);
+}
+
+/**
+ * @brief CMSDK Dual-Timer interrupt handler (IRQ 10) servicing one-shot wakeup.
+ */
+void DualTimer_Handler(void);
+
+void DualTimer_Handler(void)
+{
+    if ((DTIMER2_MIS & 1u) != 0u || deadline_pending_sw != 0u) {
+        deadline_pending_sw = 0u;
+        DTIMER2_CTRL        = 0u;
+        DTIMER2_INTCLR      = 1u;
+        sched_timer_isr();
+    }
+}
+
+#else /* COUNTER_BITS == 64 */
+
+static volatile uint32_t wrap_epoch;
+
+void board_timer_init(void)
+{
+    wrap_epoch          = 0u;
+    deadline_pending_sw = 0u;
+
+    DTIMER1_CTRL   = 0u;
+    DTIMER2_CTRL   = 0u;
+    DTIMER1_INTCLR = 1u;
+    DTIMER2_INTCLR = 1u;
+
+    NVIC_IPR2  = (NVIC_IPR2 & ~(0xFFu << 16)) | (0xFFu << 16);
+    NVIC_ICPR0 = (1u << DUALTIMER_IRQ);
+    NVIC_ISER0 = (1u << DUALTIMER_IRQ);
+
+    DTIMER1_LOAD = TIMER_MAX_LOAD;
     DTIMER1_CTRL = DTIMER_CTRL_ENABLE | DTIMER_CTRL_PERIODIC | DTIMER_CTRL_INTEN | DTIMER_CTRL_32BIT;
 }
 
-uint64_t board_counter_read(void)
+tick_t board_counter_read(void)
 {
     uint32_t e1;
     uint32_t e2;
@@ -75,16 +152,16 @@ uint64_t board_counter_read(void)
         e2 = wrap_epoch;
     } while (e1 != e2 && (DTIMER1_RIS & 1u) == 0u);
 
-    return ((uint64_t)e1 << 32) | (uint64_t)(0xFFFFFFFFu - val);
+    return ((uint64_t)e1 << 32) | (uint64_t)(TIMER_MAX_LOAD - val);
 }
 
-void board_deadline_set(uint64_t abs_tick)
+void board_deadline_set(tick_t abs_tick)
 {
-    uint64_t now = board_counter_read();
+    tick_t now     = board_counter_read();
     DTIMER2_CTRL   = 0u;
     DTIMER2_INTCLR = 1u;
 
-    if (abs_tick <= now) {
+    if ((stick_t)(abs_tick - now) <= 0) {
         deadline_pending_sw = 1u;
         NVIC_STIR           = DUALTIMER_IRQ;
         return;
@@ -93,7 +170,7 @@ void board_deadline_set(uint64_t abs_tick)
     deadline_pending_sw = 0u;
     uint64_t delta      = abs_tick - now;
     uint32_t pre        = DTIMER_CTRL_PRE_1;
-    uint32_t load       = 0xFFFFFFFFu;
+    uint32_t load       = TIMER_MAX_LOAD;
 
     if (delta <= 0xFFFFFFFFULL) {
         load = (uint32_t)delta;
@@ -105,7 +182,7 @@ void board_deadline_set(uint64_t abs_tick)
         load = (uint32_t)(delta >> 8);
         pre  = DTIMER_CTRL_PRE_256;
     } else {
-        load = 0xFFFFFFFFu;
+        load = TIMER_MAX_LOAD;
         pre  = DTIMER_CTRL_PRE_256;
     }
     if (load == 0u) {
@@ -128,9 +205,6 @@ int board_deadline_pending(void)
     return (deadline_pending_sw != 0u) || ((DTIMER2_RIS & 1u) != 0u);
 }
 
-/**
- * @brief CMSDK Dual-Timer interrupt handler (IRQ 10) servicing overflow and one-shot wakeup.
- */
 void DualTimer_Handler(void);
 
 void DualTimer_Handler(void)
@@ -146,3 +220,5 @@ void DualTimer_Handler(void)
         sched_timer_isr();
     }
 }
+
+#endif /* COUNTER_BITS */
