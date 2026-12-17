@@ -145,12 +145,12 @@ int app_spawn(const char *name, int argc, char **argv, task_id_t *out_tid)
     }
 
     uint8_t detached = out_tid ? 0u : 1u;
-    task_t *tcb      = (task_t *)(void *)e->tcb;
+    task_t *tcb      = e->tcb;
     int     rc;
 
     if (tcb && e->stack && tcb->state == TASK_UNUSED) {
-        rc = os_task_create_static(e->tcb, e->stack, e->stack_size,
-                                   e->priority, detached, runner, arg, out_tid);
+        rc = task_create_static(e->tcb, e->stack, e->stack_size,
+                                e->priority, detached, runner, arg, out_tid);
     } else {
 #if ENABLE_DYN_TASK
         rc = task_create(out_tid, NULL,

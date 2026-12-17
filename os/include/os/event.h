@@ -7,8 +7,8 @@
 #define OS_EVENT_H
 
 #include <kernel/config.h>
-#include <os/sync.h>
-#include <os/task.h>
+#include <kernel/sync.h>
+#include <kernel/task.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -110,53 +110,53 @@ static inline uint32_t event_flags_wait_all(event_flags_t *ev, uint32_t mask)
 #if ENABLE_SYNC && ENABLE_CONDVAR
 
 typedef struct event_wait_group {
-    uint32_t   bits;
-    os_mutex_t lock;
-    os_cond_t  cond;
+    uint32_t bits;
+    mutex_t  lock;
+    cond_t   cond;
 } event_wait_group_t;
 
-#define EVENT_WAIT_GROUP_INIT { 0u, OS_MUTEX_INITIALIZER, OS_COND_INITIALIZER }
+#define EVENT_WAIT_GROUP_INIT { 0u, MUTEX_INITIALIZER, COND_INITIALIZER }
 
 static inline int event_wait_group_init(event_wait_group_t *wg)
 {
     wg->bits = 0u;
-    int rc   = os_mutex_init(&wg->lock);
+    int rc   = mutex_init(&wg->lock);
     if (rc != EOK) {
         return rc;
     }
-    rc = os_cond_init(&wg->cond);
+    rc = cond_init(&wg->cond);
     if (rc != EOK) {
-        (void)os_mutex_destroy(&wg->lock);
+        (void)mutex_destroy(&wg->lock);
     }
     return rc;
 }
 
 static inline void event_wait_group_destroy(event_wait_group_t *wg)
 {
-    (void)os_cond_destroy(&wg->cond);
-    (void)os_mutex_destroy(&wg->lock);
+    (void)cond_destroy(&wg->cond);
+    (void)mutex_destroy(&wg->lock);
 }
 
 static inline void event_wait_group_set(event_wait_group_t *wg, uint32_t mask)
 {
-    (void)os_mutex_lock(&wg->lock);
+    (void)mutex_lock(&wg->lock);
     wg->bits |= mask;
-    (void)os_cond_broadcast(&wg->cond);
-    (void)os_mutex_unlock(&wg->lock);
+    (void)cond_broadcast(&wg->cond);
+    (void)mutex_unlock(&wg->lock);
 }
 
 static inline void event_wait_group_clear(event_wait_group_t *wg, uint32_t mask)
 {
-    (void)os_mutex_lock(&wg->lock);
+    (void)mutex_lock(&wg->lock);
     wg->bits &= ~mask;
-    (void)os_mutex_unlock(&wg->lock);
+    (void)mutex_unlock(&wg->lock);
 }
 
 static inline uint32_t event_wait_group_get(event_wait_group_t *wg)
 {
-    (void)os_mutex_lock(&wg->lock);
+    (void)mutex_lock(&wg->lock);
     uint32_t bits = wg->bits;
-    (void)os_mutex_unlock(&wg->lock);
+    (void)mutex_unlock(&wg->lock);
     return bits;
 }
 
@@ -165,13 +165,13 @@ static inline uint32_t event_wait_group_wait_any(event_wait_group_t *wg, uint32_
     if (mask == 0u) {
         return 0u;
     }
-    (void)os_mutex_lock(&wg->lock);
+    (void)mutex_lock(&wg->lock);
     while ((wg->bits & mask) == 0u) {
-        (void)os_cond_wait(&wg->cond, &wg->lock);
+        (void)cond_wait(&wg->cond, &wg->lock);
     }
     uint32_t matched = wg->bits & mask;
     wg->bits &= ~matched;
-    (void)os_mutex_unlock(&wg->lock);
+    (void)mutex_unlock(&wg->lock);
     return matched;
 }
 
@@ -180,12 +180,12 @@ static inline uint32_t event_wait_group_wait_all(event_wait_group_t *wg, uint32_
     if (mask == 0u) {
         return 0u;
     }
-    (void)os_mutex_lock(&wg->lock);
+    (void)mutex_lock(&wg->lock);
     while ((wg->bits & mask) != mask) {
-        (void)os_cond_wait(&wg->cond, &wg->lock);
+        (void)cond_wait(&wg->cond, &wg->lock);
     }
     wg->bits &= ~mask;
-    (void)os_mutex_unlock(&wg->lock);
+    (void)mutex_unlock(&wg->lock);
     return mask;
 }
 

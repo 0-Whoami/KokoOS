@@ -24,11 +24,12 @@ extern "C" {
 #endif
 
 #include <kernel/config.h>
+#include <kernel/sync.h>
+#include <kernel/task.h>
+#include <kernel/time.h>
 #include <os/app.h>
 #include <os/io.h>
 #include <os/ioctl.h>
-#include <os/sync.h>
-#include <os/task.h>
 
 #ifdef OS_APP_UNDEF_ALIGNOF
 #undef _Alignof
@@ -67,17 +68,17 @@ public:
     Mutex(Mutex &&)                 = delete;
     Mutex &operator=(Mutex &&)      = delete;
 
-    int  lock() noexcept { return ::os_mutex_lock(&m_); }
-    bool try_lock() noexcept { return ::os_mutex_trylock(&m_) == EOK; }
-    int  unlock() noexcept { return ::os_mutex_unlock(&m_); }
+    int  lock() noexcept { return ::mutex_lock(&m_); }
+    bool try_lock() noexcept { return ::mutex_trylock(&m_) == EOK; }
+    int  unlock() noexcept { return ::mutex_unlock(&m_); }
 
-    os_mutex_t *native_handle() noexcept { return &m_; }
+    mutex_t *native_handle() noexcept { return &m_; }
 
 private:
-    os_mutex_t m_ = OS_MUTEX_INITIALIZER;
+    mutex_t m_ = MUTEX_INITIALIZER;
 };
 
-static_assert(sizeof(Mutex) == sizeof(os_mutex_t));
+static_assert(sizeof(Mutex) == sizeof(mutex_t));
 static_assert(!__is_polymorphic(Mutex));
 
 class MutexGuard {
@@ -107,21 +108,21 @@ public:
     CondVar(CondVar &&)                 = delete;
     CondVar &operator=(CondVar &&)      = delete;
 
-    int wait(Mutex &m) noexcept { return ::os_cond_wait(&c_, m.native_handle()); }
+    int wait(Mutex &m) noexcept { return ::cond_wait(&c_, m.native_handle()); }
     int wait_timeout_us(Mutex &m, std::uint64_t timeout_us) noexcept
     {
-        return ::os_cond_wait_timeout_us(&c_, m.native_handle(), timeout_us);
+        return ::cond_wait_timeout_us(&c_, m.native_handle(), timeout_us);
     }
-    int signal() noexcept { return ::os_cond_signal(&c_); }
-    int broadcast() noexcept { return ::os_cond_broadcast(&c_); }
+    int signal() noexcept { return ::cond_signal(&c_); }
+    int broadcast() noexcept { return ::cond_broadcast(&c_); }
 
-    os_cond_t *native_handle() noexcept { return &c_; }
+    cond_t *native_handle() noexcept { return &c_; }
 
 private:
-    os_cond_t c_ = OS_COND_INITIALIZER;
+    cond_t c_ = COND_INITIALIZER;
 };
 
-static_assert(sizeof(CondVar) == sizeof(os_cond_t));
+static_assert(sizeof(CondVar) == sizeof(cond_t));
 static_assert(!__is_polymorphic(CondVar));
 #endif /* ENABLE_CONDVAR */
 #endif /* ENABLE_SYNC */

@@ -7,7 +7,8 @@
 #define OS_APP_H
 
 #include <kernel/config.h>
-#include <os/task.h>
+#include <kernel/task.h>
+#include <kernel/time.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -35,7 +36,7 @@ enum {
 typedef struct {
     const char     *name;
     app_entry_fn_t  entry;
-    task_storage_t *tcb;
+    task_t         *tcb;
     uint8_t        *stack;
     uint32_t        stack_size;
     uint8_t         roles;
@@ -74,8 +75,8 @@ typedef void (*app_wake_fn_t)(void);
                       "Entry stack must be 32-byte aligned when HAS_MPU=1");             \
     APP_STATIC_ASSERT((uint32_t)(prio_val) < (uint32_t)(MAX_PRIORITIES - 1u),            \
                       "Entry priority must be < MAX_PRIORITIES - 1");                    \
-    static task_storage_t _app_tcb_##ident                                               \
-        APP_SECTION_ATTR(".bss.app_tcbs", 16);                                           \
+    static task_t _app_tcb_##ident                                                       \
+        APP_SECTION_ATTR(".bss.app_tcbs", APP_ALIGNOF(task_t));                          \
     static uint8_t _app_stk_##ident[(stack_bytes)]                                       \
         APP_SECTION_ATTR(".bss.app_stacks", TASK_STACK_ALIGN);                           \
     static const app_entry_t _app_entry_##ident                                          \

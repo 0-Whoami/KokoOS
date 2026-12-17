@@ -8,7 +8,6 @@
 #include "unistd.h"
 #include <kernel/task.h>
 #include <kernel/time.h>
-#include <os/task.h>
 
 #if ENABLE_POSIX
 

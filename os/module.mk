@@ -1,7 +1,6 @@
 OS_VALID_SERVICES := hooks app_spawn posix
 
 OS_CORE_SRCS := os/src/boot.c
-OS_SYNC_SRCS := os/src/sync.c
 OS_APPS_SRCS := os/src/apps.c
 
 OS_INC_DIR  := os/include

@@ -4,16 +4,16 @@
  */
 
 #include <kernel/status.h>
+#include <kernel/task.h>
 #include <os/app.h>
 #include <os/spsc.h>
-#include <os/task.h>
 #include <stdio.h>
 
 int sdk_cpp_consumer(void);
 
 #if ENABLE_SYNC
-#include <os/sync.h>
-static os_mutex_t g_sdk_mtx;
+#include <kernel/sync.h>
+static mutex_t g_sdk_mtx;
 #endif
 
 SPSC_DEFINE(sdk_q_t, uint32_t, 4);
@@ -35,7 +35,7 @@ static int sdk_consumer_main(int argc, char **argv)
     }
 
 #if ENABLE_SYNC
-    if (os_mutex_lock(&g_sdk_mtx) != EOK || os_mutex_unlock(&g_sdk_mtx) != EOK) {
+    if (mutex_lock(&g_sdk_mtx) != EOK || mutex_unlock(&g_sdk_mtx) != EOK) {
         return 2;
     }
 #endif

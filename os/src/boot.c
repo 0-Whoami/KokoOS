@@ -10,11 +10,6 @@
 #include <os/io.h>
 #include <string.h>
 
-_Static_assert(sizeof(task_t) <= sizeof(task_storage_t),
-               "Public task_storage_t is smaller than kernel task_t");
-_Static_assert(_Alignof(task_t) <= _Alignof(task_storage_t),
-               "Public task_storage_t alignment is smaller than kernel task_t");
-
 extern const init_call_t __start_init_1[];
 extern const init_call_t __stop_init_1[];
 extern const init_call_t __start_init_2[];
@@ -53,24 +48,6 @@ static void *boot_entry_runner(void *raw)
     return (void *)(uintptr_t)(unsigned int)rc;
 }
 
-int os_task_create_static(task_storage_t *storage, void *stack_addr, size_t stack_bytes,
-                          uint8_t priority, uint8_t detached,
-                          void *(*entry)(void *), void *arg, task_id_t *out_id)
-{
-    return task_create_static((task_t *)(void *)storage, stack_addr, stack_bytes,
-                              priority, detached, entry, arg, out_id);
-}
-
-uint32_t os_critical_enter(void)
-{
-    return arch_irq_lock();
-}
-
-void os_critical_exit(uint32_t key)
-{
-    arch_irq_unlock(key);
-}
-
 #if !ENABLE_DEVFS
 /* Weak fallback io_write when devfs is omitted so libc printf/puts links cleanly. */
 __attribute__((weak)) long io_write(int fd, const void *buf, size_t count)
@@ -105,9 +82,9 @@ void os_boot(void)
         if ((e->flags & APP_FLAG_NO_AUTOSTART) == 0u &&
             (e->roles & (APP_ROLE_DAEMON | APP_ROLE_ONESHOT)) != 0u &&
             e->entry && e->tcb && e->stack) {
-            (void)os_task_create_static(e->tcb, e->stack, e->stack_size,
-                                        e->priority, 1u, boot_entry_runner,
-                                        (void *)e, NULL);
+            (void)task_create_static(e->tcb, e->stack, e->stack_size,
+                                     e->priority, 1u, boot_entry_runner,
+                                     (void *)e, NULL);
         }
     }
 

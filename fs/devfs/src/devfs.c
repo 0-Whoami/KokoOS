@@ -4,6 +4,7 @@
  */
 
 #include <kernel/config.h>
+#include <kernel/critical.h>
 #include <kernel/status.h>
 #include <os/device.h>
 #include <os/init.h>
@@ -11,9 +12,6 @@
 #include <os/ioctl.h>
 #include <stdint.h>
 #include <string.h>
-
-uint32_t os_critical_enter(void);
-void     os_critical_exit(uint32_t key);
 
 _Static_assert(MAX_FILES >= 0, "MAX_FILES must be non-negative");
 _Static_assert((IO_RDONLY | IO_WRONLY | IO_RDWR | IO_NONBLOCK) <= 0xFFFFu,
@@ -99,7 +97,7 @@ int io_open(const char *path, int flags)
         return -ENOENT;
     }
 
-    uint32_t key  = os_critical_enter();
+    uint32_t key  = critical_enter();
     int      slot = -1;
     for (int i = 3; i < MAX_FILES; i++) {
         if (!fd_slot_dev(i)) {
@@ -108,7 +106,7 @@ int io_open(const char *path, int flags)
             break;
         }
     }
-    os_critical_exit(key);
+    critical_exit(key);
     if (slot < 0) {
         return -EMFILE;
     }
@@ -116,9 +114,9 @@ int io_open(const char *path, int flags)
     if (dev->ops->open) {
         int rc = dev->ops->open(dev->ctx, flags);
         if (rc < 0) {
-            key = os_critical_enter();
+            key = critical_enter();
             fd_slot_set(slot, NULL, 0u);
-            os_critical_exit(key);
+            critical_exit(key);
             return rc;
         }
     }
@@ -172,16 +170,16 @@ long io_write(int fd, const void *buf, size_t count)
 
 int io_close(int fd)
 {
-    uint32_t        key = os_critical_enter();
+    uint32_t        key = critical_enter();
     const device_t *dev = fd_resolve(fd);
     if (!dev) {
-        os_critical_exit(key);
+        critical_exit(key);
         return -EBADF;
     }
 #if MAX_FILES > 0
     fd_slot_set(fd, NULL, 0u);
 #endif
-    os_critical_exit(key);
+    critical_exit(key);
 
     if (dev->ops->close) {
         return dev->ops->close(dev->ctx);

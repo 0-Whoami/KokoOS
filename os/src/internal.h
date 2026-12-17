@@ -8,11 +8,8 @@
 
 #include <kernel/config.h>
 #include <os/app.h>
-#include <stdint.h>
 
-void     os_app_run_exit_hooks(const app_entry_t *e);
-void     os_boot(void);
-uint32_t os_critical_enter(void);
-void     os_critical_exit(uint32_t key);
+void os_app_run_exit_hooks(const app_entry_t *e);
+void os_boot(void);
 
 #endif /* OS_INTERNAL_H */

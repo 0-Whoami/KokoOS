@@ -94,9 +94,6 @@ endif
 endif
 
 OS_SRCS := $(OS_CORE_SRCS)
-ifeq ($(ENABLE_SYNC),1)
-OS_SRCS += $(OS_SYNC_SRCS)
-endif
 ifneq ($(strip $(APPS)$(filter hooks app_spawn,$(OS_SERVICES))),)
 OS_SRCS += $(OS_APPS_SRCS)
 endif
