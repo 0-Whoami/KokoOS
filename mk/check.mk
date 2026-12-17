@@ -1,6 +1,14 @@
 # Verification, test, size, and run/QEMU targets.
 
-check-config:
+check-config: $(CFG_INC_DIR)/config.h
+	@printf '#include "kernel_config.h"\nint ok = 1;\n' | \
+		$(CC) $(CFLAGS) $(KERNEL_INC_FLAGS) -fsyntax-only -x c -
+	@printf '#include "kernel_config.h"\n#undef COUNTER_BITS\n#define COUNTER_BITS 64\n#include "config_check.h"\n' | \
+		$(CC) $(CFLAGS) $(KERNEL_INC_FLAGS) -fsyntax-only -x c -
+	@! printf '#include "kernel_config.h"\n#undef COUNTER_BITS\n#define COUNTER_BITS 16\n#undef CONFIG_CHECK_H\n#include "config_check.h"\n' | \
+		$(CC) $(CFLAGS) $(KERNEL_INC_FLAGS) -fsyntax-only -x c - 2>/dev/null
+	@! printf '#include "kernel_config.h"\n#undef MAX_TASKS\n#define MAX_TASKS 1\n#undef CONFIG_CHECK_H\n#include "config_check.h"\n' | \
+		$(CC) $(CFLAGS) $(KERNEL_INC_FLAGS) -fsyntax-only -x c - 2>/dev/null
 	@printf '  CONFIG OK (TARGET=%s BUILD=%s TOOLCHAIN=%s)\n' '$(TARGET)' '$(BUILD)' '$(TOOLCHAIN)'
 
 check-apps:
@@ -30,7 +38,7 @@ test:
 	@+$(MAKE) --no-print-directory firmware TARGET=host BUILD=$(BUILD) TOOLCHAIN=$(TOOLCHAIN) \
 		APPS=example EXAMPLE_TESTS=1 \
 		KERNEL_MODULES="sync dyn_task join task_errno stack_guard" \
-		OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+		OS_SERVICES="hooks app_spawn" \
 		DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
 	@./build/host/$(TOOLCHAIN)/$(BUILD)/os > $(BUILD_DIR)/sdk_test.log && cat $(BUILD_DIR)/sdk_test.log && \
 		grep -q '\[test_sdk_c\] ALL TESTS PASSED' $(BUILD_DIR)/sdk_test.log && \

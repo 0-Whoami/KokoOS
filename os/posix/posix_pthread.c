@@ -74,7 +74,7 @@ int os_pthread_create(pthread_t *thread, const pthread_attr_t *attr,
     size_t  stack_size = attr ? attr->stack_size : DEFAULT_STACK_SIZE;
     uint8_t priority   = attr ? attr->priority : DEFAULT_THREAD_PRIORITY;
     uint8_t detached   = attr ? attr->detached : PTHREAD_CREATE_JOINABLE;
-    return task_create(thread, stack_addr, stack_size, priority, detached, start_routine, arg);
+    return -task_create(thread, stack_addr, stack_size, priority, detached, start_routine, arg);
 }
 
 _Noreturn void os_pthread_exit(void *retval)
@@ -84,12 +84,12 @@ _Noreturn void os_pthread_exit(void *retval)
 
 int os_pthread_join(pthread_t thread, void **retval)
 {
-    return task_join(thread, retval);
+    return -task_join(thread, retval);
 }
 
 int os_pthread_detach(pthread_t thread)
 {
-    return task_detach(thread);
+    return -task_detach(thread);
 }
 
 pthread_t os_pthread_self(void)

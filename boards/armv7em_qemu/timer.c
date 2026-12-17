@@ -7,8 +7,6 @@
 #include "sched.h"
 #include <stdint.h>
 
-#if !ENABLE_PERIODIC_TICK
-
 #define DUALTIMER_BASE    0x40002000u
 #define DTIMER1_LOAD      (*(volatile uint32_t *)(DUALTIMER_BASE + 0x00u))
 #define DTIMER1_VALUE     (*(volatile uint32_t *)(DUALTIMER_BASE + 0x04u))
@@ -148,5 +146,3 @@ void DualTimer_Handler(void)
         sched_timer_isr();
     }
 }
-
-#endif /* !ENABLE_PERIODIC_TICK */

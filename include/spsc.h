@@ -77,7 +77,7 @@ template <size_t Cap> requires (Cap <= 32768u) struct spsc_idx_sel_<Cap> {
         __atomic_load_n(&_spsc_q->head, __ATOMIC_RELAXED);                \
     __typeof__(_spsc_q->tail) _spsc_t =                                   \
         __atomic_load_n(&_spsc_q->tail, __ATOMIC_ACQUIRE);                \
-    int _spsc_rc = -OS_EAGAIN;                                            \
+    int _spsc_rc = -EAGAIN;                                               \
     if ((size_t)((__typeof__(_spsc_q->head))(_spsc_h - _spsc_t)) <        \
         SPSC_CAPACITY(_spsc_q)) {                                         \
         _spsc_q->buf[(size_t)_spsc_h & (SPSC_CAPACITY(_spsc_q) - 1u)] = (val); \
@@ -96,7 +96,7 @@ template <size_t Cap> requires (Cap <= 32768u) struct spsc_idx_sel_<Cap> {
         __atomic_load_n(&_spsc_q->tail, __ATOMIC_RELAXED);                \
     __typeof__(_spsc_q->head) _spsc_h =                                   \
         __atomic_load_n(&_spsc_q->head, __ATOMIC_ACQUIRE);                \
-    int _spsc_rc = -OS_EAGAIN;                                            \
+    int _spsc_rc = -EAGAIN;                                               \
     if (_spsc_h != _spsc_t) {                                             \
         if (_spsc_out) {                                                  \
             *_spsc_out =                                                  \
@@ -164,7 +164,7 @@ static inline int spsc_ring_init(spsc_ring_t *r, void *buf, size_t cap_pow2)
 {
     if (!r || !buf || cap_pow2 < 2u || cap_pow2 > 0x80000000u ||
         (cap_pow2 & (cap_pow2 - 1u)) != 0u) {
-        return -OS_EINVAL;
+        return -EINVAL;
     }
     r->buf  = (uint8_t *)buf;
     r->mask = (uint32_t)(cap_pow2 - 1u);

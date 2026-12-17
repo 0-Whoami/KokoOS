@@ -6,7 +6,7 @@
 #include "config.h"
 #include "tty_host.h"
 
-#if TARGET_HOST
+#if !TARGET_ARMV7EM
 #include <errno.h>
 #include <stddef.h>
 #include <sys/syscall.h>

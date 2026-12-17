@@ -16,7 +16,6 @@ void os_boot(void);
 void Reset_Handler(void);
 void MemManage_Handler(void);
 void PendSV_Handler(void);
-void SysTick_Handler(void);
 __attribute__((weak)) void DualTimer_Handler(void);
 
 static void default_handler(void)
@@ -64,7 +63,7 @@ const void *const isr_vector[32] = {
     default_handler, /* DebugMon */
     0,
     PendSV_Handler,
-    SysTick_Handler,
+    default_handler, /* SysTick */
     /* External NVIC IRQs 0..15 */
     default_handler, /* IRQ 0 */
     default_handler, /* IRQ 1 */

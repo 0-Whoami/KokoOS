@@ -1,4 +1,4 @@
-# Component manifest loading, validation, and explicit source collection.
+# Component selection, dependency validation, and explicit source collection.
 
 VALID_TARGETS := host armv7em_qemu
 VALID_BUILDS  := debug release
@@ -52,12 +52,6 @@ ifneq ($(filter apps-fetch,$(MAKECMDGOALS)),apps-fetch)
 $(foreach a,$(APPS),$(if $(wildcard apps/$(a)/Makefile),,$(error Selected app 'apps/$(a)' is missing or has no Makefile; run 'make apps-fetch APPS=$(a)' if it is a submodule in .gitmodules)))
 endif
 
-ifneq ($(filter events,$(OS_SERVICES)),)
-ifeq ($(filter app_hooks,$(OS_SERVICES)),)
-$(error OS_SERVICES=events requires app_hooks)
-endif
-endif
-
 ifneq ($(filter posix,$(OS_SERVICES)),)
 ifeq ($(filter sync,$(KERNEL_MODULES)),)
 $(error OS_SERVICES=posix requires KERNEL_MODULES+=sync)
@@ -70,37 +64,34 @@ $(error OS_SERVICES=posix requires KERNEL_MODULES+=join)
 endif
 endif
 
-BUILD_DEBUG            := $(if $(filter debug,$(BUILD)),1,0)
-ENABLE_SYNC            := $(if $(filter sync,$(KERNEL_MODULES)),1,0)
-ENABLE_DYN_TASK        := $(if $(filter dyn_task,$(KERNEL_MODULES)),1,0)
-ENABLE_TASK_JOIN       := $(if $(filter join,$(KERNEL_MODULES)),1,0)
-ENABLE_TASK_ERRNO      := $(if $(filter task_errno,$(KERNEL_MODULES)),1,0)
-ENABLE_STACK_GUARD     := $(if $(filter stack_guard,$(KERNEL_MODULES)),1,0)
-ENABLE_PERIODIC_TICK   := $(if $(filter periodic_tick,$(KERNEL_MODULES)),1,0)
-ENABLE_CONDVAR         := $(ENABLE_SYNC)
-MUTEX_PRIORITY_INHERIT := $(ENABLE_SYNC)
+BUILD_DEBUG        := $(if $(filter debug,$(BUILD)),1,0)
+ENABLE_SYNC        := $(if $(filter sync,$(KERNEL_MODULES)),1,0)
+ENABLE_DYN_TASK    := $(if $(filter dyn_task,$(KERNEL_MODULES)),1,0)
+MAX_DYNAMIC_TASKS  ?= $(if $(filter 1,$(ENABLE_DYN_TASK)),4,0)
+ENABLE_TASK_JOIN   := $(if $(filter join,$(KERNEL_MODULES)),1,0)
+ENABLE_TASK_ERRNO  := $(if $(filter task_errno,$(KERNEL_MODULES)),1,0)
+ENABLE_STACK_GUARD := $(if $(filter stack_guard,$(KERNEL_MODULES)),1,0)
+RR_SLICE_US        ?= 1000u
 
-ENABLE_APP_HOOKS   := $(if $(filter app_hooks,$(OS_SERVICES)),1,0)
-ENABLE_SLEEP_HOOKS := $(if $(filter sleep_hooks,$(OS_SERVICES)),1,0)
-ENABLE_EVENTS      := $(if $(filter events,$(OS_SERVICES)),1,0)
-ENABLE_APP_SPAWN   := $(if $(filter app_spawn,$(OS_SERVICES)),1,0)
-ENABLE_POSIX       := $(if $(filter posix,$(OS_SERVICES)),1,0)
-ENABLE_DEVFS       := $(if $(filter devfs,$(FILESYSTEMS)),1,0)
-ENABLE_LIBC        := $(if $(filter libc,$(LIBS)),1,0)
+ENABLE_HOOKS     := $(if $(filter hooks,$(OS_SERVICES)),1,0)
+ENABLE_APP_SPAWN := $(if $(filter app_spawn,$(OS_SERVICES)),1,0)
+MAX_SPAWN_SLOTS  ?= $(if $(filter 1,$(ENABLE_APP_SPAWN)),4,0)
+ENABLE_POSIX     := $(if $(filter posix,$(OS_SERVICES)),1,0)
+ENABLE_DEVFS     := $(if $(filter devfs,$(FILESYSTEMS)),1,0)
+MAX_FILES        ?= $(if $(filter 1,$(ENABLE_DEVFS)),16,0)
+ENABLE_LIBC      := $(if $(filter libc,$(LIBS)),1,0)
 
 # --- Explicit component source lists ---
 BOARD_SRCS := $(BOARD_CORE_SRCS)
 ifneq ($(CPU_ARCH),host)
-ifeq ($(ENABLE_PERIODIC_TICK),0)
 BOARD_SRCS += $(BOARD_TIMER_SRCS)
-endif
 endif
 
 OS_SRCS := $(OS_CORE_SRCS)
 ifeq ($(ENABLE_SYNC),1)
 OS_SRCS += $(OS_SYNC_SRCS)
 endif
-ifneq ($(strip $(APPS)$(filter app_hooks sleep_hooks events app_spawn,$(OS_SERVICES))),)
+ifneq ($(strip $(APPS)$(filter hooks app_spawn,$(OS_SERVICES))),)
 OS_SRCS += $(OS_APPS_SRCS)
 endif
 ifeq ($(ENABLE_POSIX),1)

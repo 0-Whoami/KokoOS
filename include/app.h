@@ -132,7 +132,7 @@ typedef void (*app_wake_fn_t)(void);
     }                                                            \
     typedef char APP_CAT(_app_noop_t_, __COUNTER__)
 
-#if ENABLE_APP_HOOKS
+#if ENABLE_HOOKS
 #define APP_ON_INIT(fn)                                         \
     static const app_init_fn_t APP_CAT(_app_init_, __COUNTER__) \
         APP_SECTION_ATTR(".app_init", APP_ALIGNOF(app_init_fn_t)) = (fn)
@@ -143,22 +143,11 @@ typedef void (*app_wake_fn_t)(void);
             .entry = &_app_entry_##ident,                               \
             .fn    = (fn_ptr),                                          \
     }
-#else
-#define APP_ON_INIT(fn)               APP_HOOK_NOOP_1(fn)
-#define ENTRY_ON_EXIT(ident, fn_ptr)  APP_HOOK_NOOP_2(&_app_entry_##ident, fn_ptr)
-#endif
 
-#define APP_ON_EXIT(fn_ptr) ENTRY_ON_EXIT(main, fn_ptr)
-
-#if ENABLE_APP_HOOKS && ENABLE_EVENTS
 #define APP_ON_EVENT(fn)                                          \
     static const app_event_fn_t APP_CAT(_app_event_, __COUNTER__) \
         APP_SECTION_ATTR(".app_event", APP_ALIGNOF(app_event_fn_t)) = (fn)
-#else
-#define APP_ON_EVENT(fn) APP_HOOK_NOOP_1(fn)
-#endif
 
-#if ENABLE_SLEEP_HOOKS
 #define APP_ON_SLEEP(fn)                                          \
     static const app_sleep_fn_t APP_CAT(_app_sleep_, __COUNTER__) \
         APP_SECTION_ATTR(".app_sleep", APP_ALIGNOF(app_sleep_fn_t)) = (fn)
@@ -167,17 +156,24 @@ typedef void (*app_wake_fn_t)(void);
     static const app_wake_fn_t APP_CAT(_app_wake_, __COUNTER__) \
         APP_SECTION_ATTR(".app_wake", APP_ALIGNOF(app_wake_fn_t)) = (fn)
 #else
-#define APP_ON_SLEEP(fn) APP_HOOK_NOOP_1(fn)
-#define APP_ON_WAKE(fn)  APP_HOOK_NOOP_1(fn)
+#define APP_ON_INIT(fn)               APP_HOOK_NOOP_1(fn)
+#define ENTRY_ON_EXIT(ident, fn_ptr)  APP_HOOK_NOOP_2(&_app_entry_##ident, fn_ptr)
+#define APP_ON_EVENT(fn)              APP_HOOK_NOOP_1(fn)
+#define APP_ON_SLEEP(fn)              APP_HOOK_NOOP_1(fn)
+#define APP_ON_WAKE(fn)               APP_HOOK_NOOP_1(fn)
 #endif
+
+#define APP_ON_EXIT(fn_ptr) ENTRY_ON_EXIT(main, fn_ptr)
 
 const app_entry_t *app_find(const char *name);
 size_t             app_list(const app_entry_t **out, size_t max_count);
 size_t             app_list_launchable(const app_entry_t **out, size_t max_count);
 int                app_spawn(const char *name, int argc, char **argv, task_id_t *out_tid);
 
-#if ENABLE_APP_HOOKS && ENABLE_EVENTS
-int app_broadcast_event(uint32_t event, void *data);
+#if ENABLE_HOOKS
+int  app_broadcast_event(uint32_t event, void *data);
+void app_notify_sleep(void);
+void app_notify_wake(void);
 #else
 static inline int app_broadcast_event(uint32_t event, void *data)
 {
@@ -185,12 +181,6 @@ static inline int app_broadcast_event(uint32_t event, void *data)
     (void)data;
     return 0;
 }
-#endif
-
-#if ENABLE_SLEEP_HOOKS
-void app_notify_sleep(void);
-void app_notify_wake(void);
-#else
 static inline void app_notify_sleep(void) {}
 static inline void app_notify_wake(void) {}
 #endif

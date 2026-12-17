@@ -121,11 +121,11 @@ static inline int event_wait_group_init(event_wait_group_t *wg)
 {
     wg->bits = 0u;
     int rc   = os_mutex_init(&wg->lock);
-    if (rc != OS_OK) {
+    if (rc != EOK) {
         return rc;
     }
     rc = os_cond_init(&wg->cond);
-    if (rc != OS_OK) {
+    if (rc != EOK) {
         (void)os_mutex_destroy(&wg->lock);
     }
     return rc;

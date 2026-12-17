@@ -25,7 +25,7 @@ extern const init_call_t __stop_init_3[];
 extern const app_entry_t __start_apps[];
 extern const app_entry_t __stop_apps[];
 
-#if ENABLE_APP_HOOKS
+#if ENABLE_HOOKS
 extern const app_init_fn_t __start_app_init[];
 extern const app_init_fn_t __stop_app_init[];
 #endif
@@ -85,7 +85,7 @@ void os_boot(void)
 {
     sched_init();
 
-#if ENABLE_SLEEP_HOOKS
+#if ENABLE_HOOKS
     sched_set_idle_hooks(app_notify_sleep, app_notify_wake);
 #endif
 
@@ -93,7 +93,7 @@ void os_boot(void)
     run_init_range(__start_init_2, __stop_init_2);
     run_init_range(__start_init_3, __stop_init_3);
 
-#if ENABLE_APP_HOOKS
+#if ENABLE_HOOKS
     for (const app_init_fn_t *fn = __start_app_init; fn < __stop_app_init; fn++) {
         if (*fn) {
             (void)(*fn)();

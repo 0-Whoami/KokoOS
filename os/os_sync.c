@@ -9,11 +9,6 @@
 
 #if ENABLE_SYNC
 
-_Static_assert(OS_OK == K_OK && OS_EPERM == K_EPERM && OS_EBUSY == K_EBUSY &&
-                   OS_EINVAL == K_EINVAL && OS_ETIMEDOUT == K_ETIMEDOUT &&
-                   OS_EOVERFLOW == K_EOVERFLOW && OS_ENOSYS == K_ENOSYS,
-               "Public OS_* status codes must match native kernel K_* values");
-
 int os_mutex_init(os_mutex_t *m)
 {
     return mutex_init(m);

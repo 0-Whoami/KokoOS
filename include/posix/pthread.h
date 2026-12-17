@@ -69,12 +69,12 @@ typedef struct {
 static inline int pthread_mutex_init(pthread_mutex_t *m, const pthread_mutexattr_t *attr)
 {
     (void)attr;
-    return os_mutex_init(m);
+    return -os_mutex_init(m);
 }
-static inline int pthread_mutex_destroy(pthread_mutex_t *m) { return os_mutex_destroy(m); }
-static inline int pthread_mutex_lock(pthread_mutex_t *m) { return os_mutex_lock(m); }
-static inline int pthread_mutex_trylock(pthread_mutex_t *m) { return os_mutex_trylock(m); }
-static inline int pthread_mutex_unlock(pthread_mutex_t *m) { return os_mutex_unlock(m); }
+static inline int pthread_mutex_destroy(pthread_mutex_t *m) { return -os_mutex_destroy(m); }
+static inline int pthread_mutex_lock(pthread_mutex_t *m) { return -os_mutex_lock(m); }
+static inline int pthread_mutex_trylock(pthread_mutex_t *m) { return -os_mutex_trylock(m); }
+static inline int pthread_mutex_unlock(pthread_mutex_t *m) { return -os_mutex_unlock(m); }
 
 #if ENABLE_CONDVAR
 typedef os_cond_t pthread_cond_t;
@@ -87,12 +87,12 @@ typedef struct {
 static inline int pthread_cond_init(pthread_cond_t *c, const pthread_condattr_t *attr)
 {
     (void)attr;
-    return os_cond_init(c);
+    return -os_cond_init(c);
 }
-static inline int pthread_cond_destroy(pthread_cond_t *c) { return os_cond_destroy(c); }
-static inline int pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m) { return os_cond_wait(c, m); }
-static inline int pthread_cond_signal(pthread_cond_t *c) { return os_cond_signal(c); }
-static inline int pthread_cond_broadcast(pthread_cond_t *c) { return os_cond_broadcast(c); }
+static inline int pthread_cond_destroy(pthread_cond_t *c) { return -os_cond_destroy(c); }
+static inline int pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m) { return -os_cond_wait(c, m); }
+static inline int pthread_cond_signal(pthread_cond_t *c) { return -os_cond_signal(c); }
+static inline int pthread_cond_broadcast(pthread_cond_t *c) { return -os_cond_broadcast(c); }
 #endif /* ENABLE_CONDVAR */
 #endif /* ENABLE_SYNC */
 

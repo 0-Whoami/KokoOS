@@ -24,7 +24,7 @@ extern const device_t __stop_devices[];
 
 #if MAX_FILES == 0
 static const device_t *tty0_cached;
-#elif ENABLE_FD_ACCESS_CHECK
+#else
 typedef struct {
     const device_t *dev;
     uint16_t        flags;
@@ -32,8 +32,6 @@ typedef struct {
 
 #define FD_ACCMODE (IO_RDONLY | IO_WRONLY | IO_RDWR)
 static file_desc_t fd_table[MAX_FILES];
-#else
-static const device_t *fd_devs[MAX_FILES];
 #endif
 
 const device_t *device_find(const char *name)
@@ -52,22 +50,13 @@ const device_t *device_find(const char *name)
 #if MAX_FILES > 0
 static inline const device_t *fd_slot_dev(int fd)
 {
-#if ENABLE_FD_ACCESS_CHECK
     return fd_table[fd].dev;
-#else
-    return fd_devs[fd];
-#endif
 }
 
 static inline void fd_slot_set(int fd, const device_t *dev, uint16_t flags)
 {
-#if ENABLE_FD_ACCESS_CHECK
     fd_table[fd].dev   = dev;
     fd_table[fd].flags = flags;
-#else
-    (void)flags;
-    fd_devs[fd] = dev;
-#endif
 }
 #endif
 
@@ -100,14 +89,14 @@ int io_open(const char *path, int flags)
 #if MAX_FILES == 0
     (void)path;
     (void)flags;
-    return -OS_ENOMEM;
+    return -ENOMEM;
 #else
     if (!path || os_strncmp(path, "/dev/", 5u) != 0) {
-        return -OS_ENOENT;
+        return -ENOENT;
     }
     const device_t *dev = device_find(path + 5);
     if (!dev || !dev->ops) {
-        return -OS_ENOENT;
+        return -ENOENT;
     }
 
     uint32_t key  = os_critical_enter();
@@ -121,7 +110,7 @@ int io_open(const char *path, int flags)
     }
     os_critical_exit(key);
     if (slot < 0) {
-        return -OS_EMFILE;
+        return -EMFILE;
     }
 
     if (dev->ops->open) {
@@ -141,22 +130,20 @@ long io_read(int fd, void *buf, size_t count)
 {
     const device_t *dev = fd_resolve(fd);
     if (!dev) {
-        return -OS_EBADF;
+        return -EBADF;
     }
-#if ENABLE_FD_ACCESS_CHECK
 #if MAX_FILES == 0
     if (fd != IO_STDIN) {
-        return -OS_EBADF;
+        return -EBADF;
     }
 #else
     uint16_t acc = fd_table[fd].flags & FD_ACCMODE;
     if (acc != IO_RDONLY && acc != IO_RDWR) {
-        return -OS_EBADF;
+        return -EBADF;
     }
 #endif
-#endif
     if (!dev->ops->read) {
-        return -OS_ENOSYS;
+        return -ENOSYS;
     }
     return dev->ops->read(dev->ctx, buf, count);
 }
@@ -165,22 +152,20 @@ long io_write(int fd, const void *buf, size_t count)
 {
     const device_t *dev = fd_resolve(fd);
     if (!dev) {
-        return -OS_EBADF;
+        return -EBADF;
     }
-#if ENABLE_FD_ACCESS_CHECK
 #if MAX_FILES == 0
     if (fd == IO_STDIN) {
-        return -OS_EBADF;
+        return -EBADF;
     }
 #else
     uint16_t acc = fd_table[fd].flags & FD_ACCMODE;
     if (acc != IO_WRONLY && acc != IO_RDWR) {
-        return -OS_EBADF;
+        return -EBADF;
     }
 #endif
-#endif
     if (!dev->ops->write) {
-        return -OS_ENOSYS;
+        return -ENOSYS;
     }
     return dev->ops->write(dev->ctx, buf, count);
 }
@@ -191,7 +176,7 @@ int io_close(int fd)
     const device_t *dev = fd_resolve(fd);
     if (!dev) {
         os_critical_exit(key);
-        return -OS_EBADF;
+        return -EBADF;
     }
 #if MAX_FILES > 0
     fd_slot_set(fd, NULL, 0u);
@@ -201,17 +186,17 @@ int io_close(int fd)
     if (dev->ops->close) {
         return dev->ops->close(dev->ctx);
     }
-    return OS_OK;
+    return EOK;
 }
 
 int io_ioctl(int fd, unsigned long request, void *arg)
 {
     const device_t *dev = fd_resolve(fd);
     if (!dev) {
-        return -OS_EBADF;
+        return -EBADF;
     }
     if (!dev->ops->ioctl) {
-        return -OS_ENOSYS;
+        return -ENOSYS;
     }
     return dev->ops->ioctl(dev->ctx, request, arg);
 }

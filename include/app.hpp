@@ -68,7 +68,7 @@ public:
     Mutex &operator=(Mutex &&)      = delete;
 
     int  lock() noexcept { return ::os_mutex_lock(&m_); }
-    bool try_lock() noexcept { return ::os_mutex_trylock(&m_) == OS_OK; }
+    bool try_lock() noexcept { return ::os_mutex_trylock(&m_) == EOK; }
     int  unlock() noexcept { return ::os_mutex_unlock(&m_); }
 
     os_mutex_t *native_handle() noexcept { return &m_; }

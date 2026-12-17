@@ -50,7 +50,7 @@ typedef struct {
  * @param[in]  entry       Entry function (`void *(*)(void *)`).
  * @param[in]  arg         Argument passed to `entry`.
  * @param[out] out_id      Optional pointer receiving assigned `task_id_t`.
- * @return `OS_OK` on success or negative/positive `OS_E*` status (`OS_EINVAL`, `OS_EAGAIN`).
+ * @return `EOK` on success or negative `-Exxx` status (`-EINVAL`, `-EAGAIN`).
  */
 int os_task_create_static(task_storage_t *storage, void *stack_addr, size_t stack_bytes,
                           uint8_t priority, uint8_t detached,

@@ -1,26 +1,58 @@
 /**
  * @file include/status.h
- * @brief Public OS and kernel status/error codes.
+ * @brief Unified standard errno status codes (`EOK` on success, `-Exxx` on failure).
  */
 
 #ifndef OS_STATUS_H
 #define OS_STATUS_H
 
-#define OS_OK        0
-#define OS_EPERM     1
-#define OS_ENOENT    2
-#define OS_EIO       5
-#define OS_EBADF     9
-#define OS_EAGAIN    11
-#define OS_ENOMEM    12
-#define OS_EACCES    13
-#define OS_EBUSY     16
-#define OS_ENODEV    19
-#define OS_EINVAL    22
-#define OS_EMFILE    24
-#define OS_ENOTTY    25
-#define OS_ENOSYS    38
-#define OS_EOVERFLOW 75
-#define OS_ETIMEDOUT 110
+#ifndef EOK
+#define EOK 0
+#endif
+#ifndef EPERM
+#define EPERM 1
+#endif
+#ifndef ENOENT
+#define ENOENT 2
+#endif
+#ifndef EIO
+#define EIO 5
+#endif
+#ifndef EBADF
+#define EBADF 9
+#endif
+#ifndef EAGAIN
+#define EAGAIN 11
+#endif
+#ifndef ENOMEM
+#define ENOMEM 12
+#endif
+#ifndef EACCES
+#define EACCES 13
+#endif
+#ifndef EBUSY
+#define EBUSY 16
+#endif
+#ifndef ENODEV
+#define ENODEV 19
+#endif
+#ifndef EINVAL
+#define EINVAL 22
+#endif
+#ifndef EMFILE
+#define EMFILE 24
+#endif
+#ifndef ENOTTY
+#define ENOTTY 25
+#endif
+#ifndef ENOSYS
+#define ENOSYS 38
+#endif
+#ifndef EOVERFLOW
+#define EOVERFLOW 75
+#endif
+#ifndef ETIMEDOUT
+#define ETIMEDOUT 110
+#endif
 
 #endif /* OS_STATUS_H */

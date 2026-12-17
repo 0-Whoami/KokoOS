@@ -61,7 +61,7 @@ static long tty_write(void *ctx, const void *buf, size_t count)
 long io_write(int fd, const void *buf, size_t count)
 {
     if (fd != IO_STDOUT && fd != IO_STDERR) {
-        return -OS_EBADF;
+        return -EBADF;
     }
     return tty_write(NULL, buf, count);
 }

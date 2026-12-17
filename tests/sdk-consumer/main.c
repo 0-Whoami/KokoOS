@@ -35,7 +35,7 @@ static int sdk_consumer_main(int argc, char **argv)
     }
 
 #if ENABLE_SYNC
-    if (os_mutex_lock(&g_sdk_mtx) != OS_OK || os_mutex_unlock(&g_sdk_mtx) != OS_OK) {
+    if (os_mutex_lock(&g_sdk_mtx) != EOK || os_mutex_unlock(&g_sdk_mtx) != EOK) {
         return 2;
     }
 #endif

@@ -12,20 +12,15 @@
 extern const app_entry_t __start_apps[];
 extern const app_entry_t __stop_apps[];
 
-#if ENABLE_APP_HOOKS
+#if ENABLE_HOOKS
 extern const app_exit_hook_t __start_app_exit[];
 extern const app_exit_hook_t __stop_app_exit[];
-#if ENABLE_EVENTS
-extern const app_event_fn_t __start_app_event[];
-extern const app_event_fn_t __stop_app_event[];
-#endif
-#endif
-
-#if ENABLE_SLEEP_HOOKS
-extern const app_sleep_fn_t __start_app_sleep[];
-extern const app_sleep_fn_t __stop_app_sleep[];
-extern const app_wake_fn_t  __start_app_wake[];
-extern const app_wake_fn_t  __stop_app_wake[];
+extern const app_event_fn_t  __start_app_event[];
+extern const app_event_fn_t  __stop_app_event[];
+extern const app_sleep_fn_t  __start_app_sleep[];
+extern const app_sleep_fn_t  __stop_app_sleep[];
+extern const app_wake_fn_t   __start_app_wake[];
+extern const app_wake_fn_t   __stop_app_wake[];
 #endif
 
 #if MAX_SPAWN_SLOTS > 0
@@ -40,7 +35,7 @@ static app_spawn_args_t spawn_slots[MAX_SPAWN_SLOTS];
 
 void os_app_run_exit_hooks(const app_entry_t *e)
 {
-#if ENABLE_APP_HOOKS
+#if ENABLE_HOOKS
     for (const app_exit_hook_t *h = __start_app_exit; h < __stop_app_exit; h++) {
         if (h->fn && h->entry == e) {
             h->fn();
@@ -117,7 +112,7 @@ int app_spawn(const char *name, int argc, char **argv, task_id_t *out_tid)
 {
     const app_entry_t *e = app_find(name);
     if (!e || !e->entry) {
-        return -OS_ENOENT;
+        return -ENOENT;
     }
 
     void *(*runner)(void *) = app_boot_runner;
@@ -140,12 +135,12 @@ int app_spawn(const char *name, int argc, char **argv, task_id_t *out_tid)
         }
         arch_irq_unlock(key);
         if (!slot) {
-            return -OS_EAGAIN;
+            return -EAGAIN;
         }
         runner = app_spawn_runner;
         arg    = slot;
 #else
-        return -OS_EAGAIN;
+        return -EAGAIN;
 #endif
     }
 
@@ -162,19 +157,19 @@ int app_spawn(const char *name, int argc, char **argv, task_id_t *out_tid)
                          (e->stack_size >= 512u) ? e->stack_size : 0u,
                          e->priority, detached, runner, arg);
 #else
-        rc = -OS_EBUSY;
+        rc = -EBUSY;
 #endif
     }
 
 #if MAX_SPAWN_SLOTS > 0
-    if (rc != OS_OK && slot) {
+    if (rc != EOK && slot) {
         slot->entry = NULL;
     }
 #endif
     return rc;
 }
 
-#if ENABLE_APP_HOOKS && ENABLE_EVENTS
+#if ENABLE_HOOKS
 int app_broadcast_event(uint32_t event, void *data)
 {
     int last_rc = 0;
@@ -188,9 +183,7 @@ int app_broadcast_event(uint32_t event, void *data)
     }
     return last_rc;
 }
-#endif
 
-#if ENABLE_SLEEP_HOOKS
 void app_notify_sleep(void)
 {
     for (const app_sleep_fn_t *fn = __start_app_sleep; fn < __stop_app_sleep; fn++) {
