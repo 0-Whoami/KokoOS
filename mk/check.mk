@@ -1,0 +1,60 @@
+# Verification, test, size, and run/QEMU targets.
+
+check-config:
+	@printf '  CONFIG OK (TARGET=%s BUILD=%s TOOLCHAIN=%s)\n' '$(TARGET)' '$(BUILD)' '$(TOOLCHAIN)'
+
+check-apps:
+	@for a in $(APPS); do \
+		[ -f "apps/$$a/Makefile" ] || { printf "Missing apps/%s/Makefile\n" "$$a" >&2; exit 1; }; \
+	done
+	@printf '  APPS OK (%s)\n' '$(if $(strip $(APPS)),$(APPS),(none))'
+
+check-map: $(BUILD_DIR)/.build.sig $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(if $(LDSCRIPT),$(LDSCRIPT),)
+	@$(CC) $(LDFLAGS) -Wl,-Map=$(BUILD_DIR)/os.map $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDLIBS) -o $(OUT_BIN)
+	@for s in .text .data .bss; do \
+		grep -q "^$$s[[:space:]]" $(BUILD_DIR)/os.map || { printf "Missing section %s in map\n" "$$s" >&2; exit 1; }; \
+	done
+	@for sym in __start_apps __start_init_1 __start_init_2 __start_init_3 __start_devices; do \
+		grep -q "$$sym" $(BUILD_DIR)/os.map || { printf "Missing section anchor %s in map\n" "$$sym" >&2; exit 1; }; \
+	done
+	@echo "  MAP OK ($(BUILD_DIR)/os.map)"
+
+check-boundaries:
+	@! grep -rnE '#include.*(usr/|os/|drivers/|fs/|lib/|include/|pthread\.h|errno\.h)' kernel/src kernel/modules kernel/include kernel/arch
+	@! grep -rnE '#include.*(kernel/|sched\.h|arch\.h|kernel_config\.h|kernel_status\.h)' include/
+	@! grep -rnE '#include.*(kernel/|sched\.h|arch\.h)' drivers/ fs/ lib/
+	@echo "  BOUNDARIES OK"
+
+test:
+	@+$(MAKE) --no-print-directory -C kernel test TARGET=host BUILD=$(BUILD) TOOLCHAIN=$(TOOLCHAIN)
+	@+$(MAKE) --no-print-directory firmware TARGET=host BUILD=$(BUILD) TOOLCHAIN=$(TOOLCHAIN) \
+		APPS=example EXAMPLE_TESTS=1 \
+		KERNEL_MODULES="sync dyn_task join task_errno stack_guard" \
+		OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+		DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+	@./build/host/$(TOOLCHAIN)/$(BUILD)/os > $(BUILD_DIR)/sdk_test.log && cat $(BUILD_DIR)/sdk_test.log && \
+		grep -q '\[test_sdk_c\] ALL TESTS PASSED' $(BUILD_DIR)/sdk_test.log && \
+		grep -q '\[test_sdk_cpp\] ALL TESTS PASSED' $(BUILD_DIR)/sdk_test.log
+	@+$(MAKE) --no-print-directory -C apps/example test
+
+run: firmware
+ifneq ($(CPU_ARCH),host)
+	$(error "make run is only supported on host target")
+endif
+	@$(call RUN_CMD,$(OUT_BIN))
+
+QEMU_FLAGS := -M mps2-an386 -cpu cortex-m4 -nographic -semihosting-config enable=on,target=native -kernel $(BUILD_DIR)/os.elf
+
+ifeq ($(CPU_ARCH),host)
+qemu qemu-debug:
+	$(error "make $@ is only supported on ARM target (use TARGET=armv7em_qemu)")
+else
+qemu: firmware
+	qemu-system-arm $(QEMU_FLAGS)
+
+qemu-debug: firmware
+	qemu-system-arm $(QEMU_FLAGS) -S -gdb tcp::1234
+endif
+
+size: firmware
+	@$(SIZE) $(COMP_OBJS) $(KERNEL_LIB) $(APP_OBJECTS) $(OUT_BIN)

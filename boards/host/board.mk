@@ -5,7 +5,8 @@ ARCH_CPU_FLAGS :=
 LDSCRIPT       := boards/host/sections.ld
 OUT_BIN        := $(BUILD_DIR)/os$(HOST_EXE_EXT)
 
-include boards/common/toolchain.mk
+BOARD_CORE_SRCS  :=
+BOARD_TIMER_SRCS :=
 
 TARGET_HOST        := 1
 TARGET_ARMV7EM     := 0
@@ -22,3 +23,7 @@ HAS_DMA            ?= 0
 HAS_DSP            ?= 0
 HAS_CRC            ?= 0
 KERNEL_IRQ_PRIO    ?= 0x80u
+
+BOARD_KEYS := \
+	COUNTER_HZ MAX_TASKS MAX_PRIORITIES DEFAULT_STACK_SIZE IDLE_STACK_SIZE \
+	HAS_FPU HAS_MPU HAS_DMA HAS_DSP HAS_CRC KERNEL_IRQ_PRIO
