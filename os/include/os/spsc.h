@@ -1,5 +1,5 @@
 /**
- * @file include/spsc.h
+ * @file os/include/os/spsc.h
  * @brief Lock-free single-producer single-consumer typed queues and byte rings.
  */
 

@@ -1,17 +1,10 @@
-# Architecture and boot flow
+# Architecture and Boot Flow
 
-KokoOS is a small [RTOS](../glossary.md#rtos) organized around strict one-way
-boundaries: applications use the public `include/` API, operating-system
-services compose kernel facilities with drivers and filesystems, the kernel
-manages tasks and tickless deadlines, and architecture/board ports implement
-hardware-specific CPU and timer operations.
+KokoOS is a minimal [RTOS](../glossary.md#rtos) organized around strict one-way compile-time boundaries: applications use `os/include/os/*` and `kernel/include/kernel/*` public headers, OS composition binds drivers and filesystems, the kernel manages tasks and tickless deadlines, and board/arch ports implement CPU and timer operations.
 
-The same kernel and OS code runs on a Linux host target (using `ucontext_t`
-fibers and `CLOCK_MONOTONIC`) and on ARMv7E-M (`armv7em_qemu`, using PendSV,
-BASEPRI, atomic `WFI`, and the CMSDK Dual-Timer in
-[`boards/armv7em_qemu/timer.c`](../../boards/armv7em_qemu/timer.c)).
+Host targets run on Linux using fast `x86_64` callee-saved fibers (`kernel/arch/host/src/context_x86_64.S`, with `ucontext_t` portable fallback) and `CLOCK_MONOTONIC`; ARMv7E-M (`armv7em_qemu`) runs on Cortex-M4 with `PendSV`, `BASEPRI`, atomic `WFI`, and CMSDK Dual-Timer 1/2 in [`boards/armv7em_qemu/src/timer.c`](../../boards/armv7em_qemu/src/timer.c).
 
-## System boundaries
+## System Boundaries
 
 <figure>
   <img src="../assets/three-layer-boundary.svg"
@@ -22,39 +15,25 @@ BASEPRI, atomic `WFI`, and the CMSDK Dual-Timer in
 
 | Layer | Sources | Responsibilities | Dependencies |
 |---|---|---|---|
-| Applications | `apps/*/src`, `include/app.h`, `include/app.hpp` | Register entries, use native OS APIs | Public `include/` (and optional `include/posix/`) |
-| Operating system | `os/`, `fs/`, `drivers/`, `lib/libc/` | Boot, sync adapters, app lifecycle, descriptors, devices, freestanding libc | `kernel/include/`, `include/`, target HAL |
-| Kernel | `kernel/src/`, `kernel/modules/`, `kernel/include/` | Tasks, tickless deadline queue, sync, optional modules | `kernel/include/arch.h` only |
-| Architecture & board | `kernel/arch/`, `boards/` | Contexts, IRQ lock, timer, startup, linker memory layout | CPU and board hardware |
+| Applications | `apps/*/src`, `os/include/os/` | Register entries, use native C/C++ OS APIs | Public `kernel/include/kernel/`, `os/include/os/` (optional `lib/posix/include/`) |
+| Operating system | `os/`, `fs/devfs/`, `drivers/tty/`, `lib/libc/` | Boot, optional app spawn/hooks, descriptors, console, freestanding libc | `kernel/include/kernel/`, `os/include/os/`, `<board.h>` |
+| Kernel | `kernel/src/`, `kernel/include/kernel/` | Tasks, `.bss.tcbs.*`, tickless deadlines, waitqs, blocking events, sync, optional modules | Self-contained (`<config.h>` and `kernel/include/kernel/internal/arch.h` only) |
+| Architecture & board | `kernel/arch/`, `boards/` | Contexts, IRQ lock, timer, startup, linker scripts | CPU and board hardware |
 
-The kernel never includes `include/`, `os/`, `fs/`, `drivers/`, `lib/`, or POSIX
-headers (`check-boundaries` enforces this). Applications include only `include/`
-and never see `kernel/include/` internals (`task_t` is hidden behind opaque
-`task_storage_t`).
+The kernel never includes `os/`, `fs/`, `drivers/`, `lib/`, `boards/`, `pthread.h`, or `errno.h`, and external layers never include `kernel/include/kernel/internal/` (`make check-boundaries` enforces this).
 
-The main integration points are:
+Key source files:
 
-- [`os/boot.c`](../../os/boot.c) (`os_internal.h`) initializes the kernel,
-  registers explicit sleep hooks (`sched_set_idle_hooks`), runs initcalls,
-  auto-starts apps, and calls `sched_start()`.
-- [`os/os_sync.c`](../../os/os_sync.c) adapts opaque `os_mutex_t` / `os_cond_t`
-  to kernel `mutex_t` / `cond_t`.
-- [`os/app_runtime.c`](../../os/app_runtime.c) provides optional `app_find()`,
-  `app_list()`, `app_spawn()`, and hook/event dispatch.
-- [`os/posix/posix_pthread.c`](../../os/posix/posix_pthread.c) and
-  [`os/posix/posix_io.c`](../../os/posix/posix_io.c) provide optional POSIX
-  compatibility (`OS_SERVICES=posix`).
-- [`fs/file.c`](../../fs/file.c) resolves `/dev/<name>` nodes and descriptors.
-- [`drivers/tty.c`](../../drivers/tty.c) (`tty_host.c`, `tty_host.h`) provides
-  the `"tty0"` console driver.
-- [`kernel/src/sched.c`](../../kernel/src/sched.c) owns core task queues and
-  the 64-bit tickless deadline queue.
-- [`kernel/arch/host/arch.c`](../../kernel/arch/host/arch.c) supplies host
-  fibers, `CLOCK_MONOTONIC`, and fake-clock test hooks (`host_test_hooks.h`).
-- [`kernel/arch/arm/armv7em/`](../../kernel/arch/arm/armv7em/) supplies ARM
-  exception frames, PendSV switching, BASEPRI locking, and atomic idle wait.
+- [`os/src/boot.c`](../../os/src/boot.c) (`os/src/internal.h`) initializes the scheduler, installs non-empty idle hooks, dispatches `.init.*`, starts autostart entries, and enters `sched_start()`.
+- [`os/src/apps.c`](../../os/src/apps.c) provides optional `app_find()`, `app_list()`, `app_spawn()`, and lifecycle hook dispatch when `OS_SERVICES` selects `hooks` or `app_spawn`.
+- [`lib/posix/include/`](../../lib/posix/README.md) supplies header-only `static inline` POSIX compatibility (`LIBS=posix`) via `-isystem` with zero ELF symbols.
+- [`fs/devfs/src/devfs.c`](../../fs/devfs/src/devfs.c) resolves `/dev/<name>` nodes and binds standard I/O descriptors `[0..2]` at compile time to `DEVICE_REF(tty0)`.
+- [`drivers/tty/src/tty.c`](../../drivers/tty/src/tty.c) ([`boards/host/src/tty_host.c`](../../boards/host/src/tty_host.c), [`boards/host/src/tty_host.h`](../../boards/host/src/tty_host.h)) provides `"tty0"`.
+- [`kernel/src/sched.c`](../../kernel/src/sched.c) owns ready queues, `waitq_t`, the tickless deadline list, and `sched_idle_task` in `.bss.tcbs.0`.
+- [`kernel/arch/host/src/arch.c`](../../kernel/arch/host/src/arch.c) and [`kernel/arch/host/src/context_x86_64.S`](../../kernel/arch/host/src/context_x86_64.S) implement host context switching, monotonic time, and fake-clock test hooks (`kernel/tests/hooks.h`).
+- [`kernel/arch/arm/armv7em/`](../../kernel/arch/arm/armv7em/src/arch.c) supplies ARMv7E-M `PendSV` (`context.S`), `BASEPRI`, FPU/MPU, and atomic idle `WFI`.
 
-## Boot and initialization
+## Boot and Initialization
 
 <figure>
   <img src="../assets/boot-flow.svg"
@@ -63,87 +42,55 @@ The main integration points are:
   <figcaption>Boot sequence implemented by reset startup and `os_boot()`.</figcaption>
 </figure>
 
-### Target entry
+### Target Entry
 
-On the host, `main()` in [`os/boot.c`](../../os/boot.c) calls `os_boot()`.
+- On host, `main()` in [`os/src/boot.c`](../../os/src/boot.c) calls `os_boot()`.
+- On ARMv7E-M, [`boards/armv7em_qemu/src/startup.c`](../../boards/armv7em_qemu/src/startup.c) defines `Reset_Handler()` and `isr_vector[]` (including IRQ 10 `DualTimer_Handler`), copies `.data`, zeroes `.bss`, calls `os_boot()`, and falls into `default_handler()` on unexpected return.
 
-On ARMv7E-M, [`boards/armv7em_qemu/startup.c`](../../boards/armv7em_qemu/startup.c)
-defines `Reset_Handler()` and `isr_vector[]` (including IRQ 10 `DualTimer_Handler`):
+### `os_boot()` Sequence
 
-1. copy `.data` from `_sidata` into `[_sdata, _edata)`;
-2. zero `.bss` in `[_sbss, _ebss)`;
-3. call `os_boot()`;
-4. enter `default_handler()` if `os_boot()` returns.
-
-### `os_boot()` sequence
-
-1. Call `sched_init()`.
-2. When `ENABLE_SLEEP_HOOKS != 0`, call `sched_set_idle_hooks(app_notify_sleep, app_notify_wake)`.
-3. Run `.init_1`, `.init_2`, and `.init_3` initcall ranges.
-4. When `ENABLE_APP_HOOKS != 0`, execute `.app_init`.
-5. Scan `.apps` and launch entries carrying `APP_ROLE_DAEMON` or
-   `APP_ROLE_ONESHOT` (unless `APP_FLAG_NO_AUTOSTART` is set) via
-   `os_task_create_static()`.
+1. Call `sched_init()` (`arch_init()` + `sched_idle_task` setup; host calls `sched_reset()` for multi-suite isolation, while ARM relies on `.bss` zero-init).
+2. Under `#if ENABLE_HOOKS`, if either `.app_sleep` or `.app_wake` is non-empty, call `sched_set_idle_hooks()` passing non-NULL pointers only for populated hook sections (zero idle overhead when unused).
+3. Run unified `SORT_BY_NAME(.init.*)` initcall range `[__start_init, __stop_init)`.
+4. Under `#if ENABLE_HOOKS`, execute `.app_init` callbacks.
+5. Scan `.apps` and start entries carrying `APP_ROLE_DAEMON` or `APP_ROLE_ONESHOT` (unless `APP_FLAG_NO_AUTOSTART`) using `task_create_static()` and `app_boot_runner()`.
 6. Call `sched_start()`.
 
-## Linker registration
+## Linker Registration
 
-Registration macros emit descriptors into ELF sections kept by the board linker
-scripts (`boards/host/sections.ld` and `boards/armv7em_qemu/memory.ld`):
+Target-agnostic input sections in [`boards/common/sections_ro.ld`](../../boards/common/sections_ro.ld) and [`boards/common/sections_bss.ld`](../../boards/common/sections_bss.ld) are included by [`boards/host/sections.ld`](../../boards/host/sections.ld) and [`boards/armv7em_qemu/link.ld`](../../boards/armv7em_qemu/link.ld):
 
-| Section | Object | Producer | Consumer |
+| Section | Contents | Producer | Consumer |
 |---|---|---|---|
-| `.init_1` | Architecture initcall | `INIT_ARCH` | `os_boot()` |
-| `.init_2` | Driver initcall | `INIT_DRIVER` | `os_boot()` |
-| `.init_3` | Filesystem initcall | `INIT_FS` | `os_boot()` |
-| `.devices` | `device_t` | `DEVICE_DEFINE*` | `device_find()` |
-| `.apps` | `app_entry_t` | `APP_DEFINE*`, `ENTRY_DEFINE*`, `SERVICE_DEFINE*` | `os_boot()`, `app_*()` |
-| `.app_init` | App init callback | `APP_ON_INIT` | `os_boot()` |
-| `.app_exit` | App exit hook | `APP_ON_EXIT`, `ENTRY_ON_EXIT` | `os_app_run_exit_hooks()` |
-| `.app_event` | Event callback | `APP_ON_EVENT` | `app_broadcast_event()` |
-| `.app_sleep` | Sleep callback | `APP_ON_SLEEP` | `app_notify_sleep()` |
-| `.app_wake` | Wake callback | `APP_ON_WAKE` | `app_notify_wake()` |
+| `.init.*` (`.init.1`, `.init.2`, `.init.3`) | `init_call_t` pointers (`SORT_BY_NAME`) | `INIT_ARCH`, `INIT_DRIVER`, `INIT_FS` | `os_boot()` |
+| `.devices` | `device_t` descriptors | `DEVICE_DEFINE*` | `DEVICE_REF()`, `device_find()` |
+| `.apps` | `app_entry_t` descriptors | `APP_DEFINE*`, `ENTRY_DEFINE*`, `SERVICE_DEFINE*` | `os_boot()`, `app_*()` |
+| `.app_init`, `.app_exit`, `.app_event`, `.app_sleep`, `.app_wake` | Optional hook entries (`ENABLE_HOOKS`) | `APP_ON_*`, `ENTRY_ON_EXIT` | `os_boot()`, `os/src/apps.c` |
+| `.bss.app_stacks` | App stack buffers | `APP_DEFINE*`, `ENTRY_DEFINE*` | `os_boot()`, `app_spawn()` |
+| `.bss.tcbs.0`, `.bss.tcbs.1`, `.bss.tcbs.2` | Idle, static (`TASK_DEFINE`/`ENTRY_DEFINE`), dynamic (`dyn_tcbs[]`) TCBs | `sched.c`, `task.h`, `app.h`, `dyn_task.c` | `&__start_tcbs[id]` indexing |
 
-All components and apps link without global `--whole-archive` (`apps/` produce
-a relocatable `app_<name>.o`, and only selected OS/driver/fs/lib `.o` files enter
-the link).
+Linker `ASSERT`s verify idle TCB presence in `.bss.tcbs.0`, total task count <= 32, and uniform `sizeof(task_t)` stride; `boards/armv7em_qemu/link.ld` additionally asserts vector table placement at `ORIGIN(FLASH)`, 8-byte `_estack`, and >=1024 B MSP stack margin.
 
-## Memory ownership
+## Memory Ownership
 
 <figure>
   <img src="../assets/static-memory-layout.svg"
-       alt="Static memory groups for the idle task, application task control blocks and stacks, application descriptors, optional dynamic pools, and file and spawn storage."
+       alt="Static memory groups for the idle task, task control blocks, stacks, descriptors, and file tables."
        width="720">
-  <figcaption>Conceptual grouping of fixed storage; exact placement is defined by the linker scripts.</figcaption>
+  <figcaption>Conceptual grouping of static storage anchored by linker sections.</figcaption>
 </figure>
 
 | Storage | Owner | Lifetime |
 |---|---|---|
-| `sched_idle_task`, `idle_stack` | `kernel/src/sched.c` | Entire runtime |
-| `sched_slots[]` | `kernel/src/sched.c` | Entire runtime |
-| `dyn_tasks[]`, `default_stacks[][]` | `kernel/modules/dyn_task.c` (when `dyn_task` selected) | Pooled until task reap |
-| App `task_storage_t` and stacks | `.bss.app_tcbs`, `.bss.app_stacks` | Entire image; slot reused |
-| `.apps`, `.devices` descriptors | Linker-emitted sections | Entire image |
-| `spawn_slots[]` | `os/app_runtime.c` | Reserved until spawned runner reads args |
-| File descriptor table | `fs/file.c` (when `devfs` selected) | Entire runtime when `MAX_FILES > 0` |
+| `sched_idle_task` (`.bss.tcbs.0`) & `idle_stack` | `kernel/src/sched.c` | Entire runtime |
+| Static `task_t` (`.bss.tcbs.1`) & `_app_stk_*` | `TASK_DEFINE` / `ENTRY_DEFINE` | Entire image; slot reusable after exit/join |
+| `dyn_tcbs[]`, `default_stacks[][]` (`.bss.tcbs.2`) | `kernel/src/dyn_task.c` (`ENABLE_DYN_TASK`) | Zero-init `dyn_used_mask` pool |
+| `spawn_slots[]` | `os/src/apps.c` (`MAX_SPAWN_SLOTS > 0`) | Reserved until spawned runner copies args |
+| `stdio_fds[0..2]` (`.data`) & `fd_table[3..]` (`.bss`) | `fs/devfs/src/devfs.c` (`ENABLE_DEVFS`) | Compile-time `tty0` stdio + open descriptors |
 
-### ARM memory map
+## Runtime Execution
 
-[`boards/armv7em_qemu/memory.ld`](../../boards/armv7em_qemu/memory.ld) defines
-256 KiB Flash at `0x00000000` and 128 KiB RAM at `0x20000000`.
-
-## Runtime execution
-
-`sched_start()` launches the highest-priority ready task. By default the kernel
-is tickless: `sched_rearm_deadline_locked()` programs the earliest 64-bit
-deadline (`sleep_head` or active round-robin peer slice) via `arch_deadline_set()`
-and disarms via `arch_deadline_disable()` when idle with no pending deadlines.
-`arch_idle_wait()` masks/unmasks interrupts atomically around `WFI` on ARM.
-
-## Device and I/O integration
-
-`fs/file.c` implements `device_find()`, `io_open()`, `io_read()`, `io_write()`,
-`io_close()`, and `io_ioctl()`. Invalid or closed descriptors return `-OS_EBADF`.
+`sched_start()` picks the highest-priority task from the 32-bit `sched_ready_mask` bitmap. By default KokoOS is tickless: `rearm_deadline_locked()` arms the earliest wrap-safe `tick_t` deadline (`sleep_head` or `RR_SLICE_US` slice) via `arch_deadline_set()` and disarms via `arch_deadline_disable()` when idle with no deadlines. Blocking primitives (`mutex_t`, `cond_t`, `event_t`, `MSG_CHANNEL_*`) sleep on 2-byte `waitq_t` queues so `idle_entry` enters atomic `WFI` without busy polling.
 
 **Previous:** [Getting started](../guide/Getting-Started.md) |
 **Next:** [Build system and configuration](../reference/Build-and-Config.md)

@@ -1,87 +1,49 @@
-# KokoOS documentation
+# KokoOS Documentation
 
-This book explains how KokoOS is designed, implemented, configured, and
-ported. It is written for developers who want to understand the system from
-first principles and for engineers who need exact interfaces and constraints.
+This documentation describes the design, build system, APIs, and porting contracts of KokoOS. The source code and per-component READMEs remain authoritative.
 
-The source code remains authoritative. Each chapter identifies the
-implementation paths and configuration-dependent behavior that affect its
-claims.
+## Reading Order
 
-## Reading order
+1. [Getting started](./guide/Getting-Started.md) — prerequisites, host build, application creation, and ARM cross-build.
+2. [Architecture and boot flow](./internals/Architecture.md) — layer isolation, reset, unified initcalls, `.bss.tcbs.*` layout, and execution.
+3. [Build system and configuration](./reference/Build-and-Config.md) — `mk/` orchestration, component selection, `CONFIG_KEYS`, SDK packaging, and verification targets.
+4. [Application development](./guide/App-Development.md) — descriptors, `&(fn)` registration macros, roles, hooks, spawn, and C++20/23 RAII APIs.
+5. [OS APIs and drivers](./reference/OS-API-Reference.md) — device callbacks, devfs descriptors, freestanding libc, sync, blocking events/IPC, and header-only POSIX.
+6. [Porting and hardware backends](./internals/Porting-and-Hardware-Accel.md) — HAL contracts, ARMv7E-M `PendSV` / 32-bit timer, and `x86_64` host switching.
+7. [Performance and footprint metrics](./reference/Metrics.md) — host and ARM Cortex-M4 benchmarks, flash/RAM tracking, and LTO measurements.
+8. [Codebase reading guide](./guide/Reading-Guide.md) — dependency-ordered walkthrough.
 
-1. [Getting started](./guide/Getting-Started.md) — prerequisites, host build,
-   application creation, and ARM cross-build.
-2. [Architecture and boot flow](./internals/Architecture.md) — system layers,
-   reset, initcalls, linker registration, memory ownership, and runtime
-   execution.
-3. [Build system and configuration](./reference/Build-and-Config.md) — targets,
-   component selection, configuration generation, app orchestration, and
-   boundary checks.
-4. [Application development](./guide/App-Development.md) — descriptors,
-   registration macros, roles, hooks, boot startup, spawning, and native APIs.
-5. [OS APIs and drivers](./reference/OS-API-Reference.md) — descriptors,
-   device callbacks, ioctl, libc, synchronization, IPC, and optional POSIX
-   compatibility.
-6. [Porting and hardware acceleration](./internals/Porting-and-Hardware-Accel.md)
-   — architecture contracts, startup, timer porting, stack protection, and
-   accelerator selection.
-7. [Codebase reading guide](./guide/Reading-Guide.md) — dependency-aware source
-   traversal with checkpoints.
+## Component Documentation
 
-## Reference topics
-
-| Topic | Chapter |
-|---|---|
-| Boot and reset | [Architecture and boot flow](./internals/Architecture.md#boot-and-initialization) |
-| Linker sections | [Architecture and boot flow](./internals/Architecture.md#linker-registration) |
-| Static memory | [Architecture and boot flow](./internals/Architecture.md#memory-ownership) |
-| Configuration keys | [Build system and configuration](./reference/Build-and-Config.md#configuration-keys) |
-| Application descriptors | [Application development](./guide/App-Development.md#application-model) |
-| Device I/O | [OS APIs and drivers](./reference/OS-API-Reference.md#io-architecture) |
-| Freestanding library | [OS APIs and drivers](./reference/OS-API-Reference.md#freestanding-c-library) |
-| Architecture port | [Porting and hardware acceleration](./internals/Porting-and-Hardware-Accel.md#architecture-contract) |
-
-## Kernel documentation
-
-The `kernel/` submodule has standalone documentation:
-
-- [Kernel README](../kernel/readme.md)
-- [Kernel architecture](../kernel/docs/architecture.md)
-- [Scheduler and synchronization](../kernel/docs/scheduler-and-sync.md)
-- [Architecture porting](../kernel/docs/arch-porting.md)
+- [Kernel (`kernel/`)](../kernel/readme.md)
+- [OS composition (`os/`)](../os/README.md)
+- [TTY driver (`drivers/tty/`)](../drivers/tty/README.md)
+- [Device filesystem (`fs/devfs/`)](../fs/devfs/README.md)
+- [Freestanding C library (`lib/libc/`)](../lib/libc/README.md)
+- [Header-only POSIX compatibility (`lib/posix/`)](../lib/posix/README.md)
+- [Board support packages (`boards/`)](../boards/README.md)
 
 ## Conventions
 
-- Priority zero is highest. `MAX_PRIORITIES - 1` is reserved for idle.
-- Native kernel status codes (`K_OK`, `K_EINVAL`, etc.) and OS status codes
-  (`OS_OK`, `OS_EINVAL`, etc.) are positive integers; OS I/O functions return
-  `>= 0` on success or negative `-OS_E*` on failure.
-- Optional POSIX compatibility wrappers (`OS_SERVICES=posix`) return `-1` and
-  set positive `errno` for POSIX I/O, or return positive `errno` for
-  `pthread_*` macros.
-- Linker ranges are half-open: start is included and stop is excluded.
-- Configuration values and component lists (`KERNEL_MODULES`, `OS_SERVICES`,
-  `DRIVERS`, `FILESYSTEMS`, `LIBS`) are selected at compile time.
+- Priority `0` is highest; `MAX_PRIORITIES - 1` is reserved for idle.
+- Kernel and OS APIs return `EOK` (`0`) on success (or non-negative byte counts/fds) and `-Exxx` (`-EINVAL`, `-EBUSY`, `-EAGAIN`, `-EPERM`, `-ETIMEDOUT`, `-ENOSYS`, `-ENOENT`, `-EMFILE`, `-EBADF`) on failure.
+- Header-only POSIX compatibility (`LIBS=posix`) converts `-Exxx` to positive `Exxx` for `pthread_*` and `-1` with per-task `errno` (`*task_errno_ptr()`) for POSIX I/O.
+- Linker section ranges are half-open: `[__start_*, __stop_*)`.
+- All configuration (`CONFIG_KEYS`, `KERNEL_MODULES`, `OS_SERVICES`, `DRIVERS`, `FILESYSTEMS`, `LIBS`) is resolved at compile time.
 
-The definitions for technical terms are collected in the
-[glossary](./glossary.md#glossary).
+Definitions of technical terms are collected in the [glossary](./glossary.md#glossary).
 
-## Source map
+## Source Map
 
-The main source areas are:
-
-| Area | Sources |
+| Area | Build / Component Files |
 |---|---|
-| Boot and OS composition | `os/boot.c`, `os/os_internal.h`, `os/os_sync.c`, `os/app_runtime.c` |
-| Optional POSIX compatibility | `os/posix/posix_pthread.c`, `os/posix/posix_io.c` |
-| Kernel core | `kernel/src/sched.c`, `kernel/src/sched_internal.h` |
-| Kernel optional modules | `kernel/modules/sync.c`, `kernel/modules/dyn_task.c`, `kernel/modules/task_join.c`, `kernel/modules/task_errno.c`, `kernel/modules/stack_guard.c`, `kernel/modules/periodic_tick.c` |
-| Kernel contracts | `kernel/include/arch.h`, `kernel/include/accel.h`, `kernel/include/kernel_config.h`, `kernel/include/kernel_debug.h`, `kernel/include/kernel_status.h`, `kernel/include/kernel_sync.h`, `kernel/include/sched.h` |
-| Architecture backends | `kernel/arch/host/arch.c`, `kernel/arch/host/host_test_hooks.h`, `kernel/arch/arm/armv7em/arch.c`, `kernel/arch/arm/armv7em/arch_inline.h`, `kernel/arch/arm/armv7em/context.S` |
-| Board targets | `boards/common/toolchain.mk`, `boards/host/config.mk`, `boards/host/sections.ld`, `boards/armv7em_qemu/config.mk`, `boards/armv7em_qemu/memory.ld`, `boards/armv7em_qemu/startup.c`, `boards/armv7em_qemu/timer.c` |
-| Device I/O and drivers | `fs/file.c`, `drivers/tty.c`, `drivers/tty_host.c`, `drivers/tty_host.h` |
-| Freestanding library | `lib/libc/stdio.c`, `lib/libc/stdlib.c`, `lib/libc/string.c` |
-| Public SDK headers | `include/app.h`, `include/app.hpp`, `include/device.h`, `include/event.h`, `include/init.h`, `include/io.h`, `include/ioctl.h`, `include/ipc.h`, `include/os_config.h`, `include/spsc.h`, `include/status.h`, `include/stdio.h`, `include/stdlib.h`, `include/string.h`, `include/sync.h`, `include/task.h` |
-| Optional POSIX headers | `include/posix/errno.h`, `include/posix/fcntl.h`, `include/posix/pthread.h`, `include/posix/unistd.h` |
-| Example application | `apps/example/` |
+| Build orchestration (`mk/`) | `mk/select.mk`, `mk/config.mk`, `mk/toolchain.mk`, `mk/rules.mk`, `mk/sdk.mk`, `mk/check.mk`, `mk/extra.mk` |
+| OS runtime (`os/`) | `os/module.mk`, `os/src/boot.c`, `os/src/apps.c`, `os/src/internal.h` |
+| OS & SDK headers (`os/include/os/`) | `os/include/os/app.h`, `os/include/os/app.hpp`, `os/include/os/compiler.h`, `os/include/os/device.h`, `os/include/os/event.h`, `os/include/os/init.h`, `os/include/os/io.h`, `os/include/os/ioctl.h`, `os/include/os/ipc.h`, `os/include/os/spsc.h` |
+| Kernel core & modules (`kernel/`) | `kernel/module.mk`, `kernel/src/sched.c`, `kernel/src/event.c`, `kernel/src/sync.c`, `kernel/src/dyn_task.c`, `kernel/src/task_join.c`, `kernel/src/task_errno.c`, `kernel/src/stack_guard.c` |
+| Kernel headers (`kernel/include/kernel/`) | `kernel/include/kernel/config.h`, `kernel/include/kernel/config_check.h`, `kernel/include/kernel/critical.h`, `kernel/include/kernel/event.h`, `kernel/include/kernel/status.h`, `kernel/include/kernel/sync.h`, `kernel/include/kernel/task.h`, `kernel/include/kernel/task_layout.h`, `kernel/include/kernel/time.h`, `kernel/include/kernel/waitq.h` |
+| Kernel internal & HALs | `kernel/include/kernel/internal/arch.h`, `kernel/include/kernel/internal/debug.h`, `kernel/include/kernel/internal/sched.h`, `kernel/arch/host/src/arch.c`, `kernel/arch/host/src/context_x86_64.S`, `kernel/arch/arm/armv7em/include/arch_inline.h`, `kernel/arch/arm/armv7em/src/arch.c`, `kernel/arch/arm/armv7em/src/context.S` |
+| Drivers & devfs | `drivers/tty/module.mk`, `drivers/tty/src/tty.c`, `fs/devfs/module.mk`, `fs/devfs/src/devfs.c` |
+| Libraries (`lib/`) | `lib/libc/module.mk`, `lib/libc/include/stdio.h`, `lib/libc/include/stdlib.h`, `lib/libc/include/string.h`, `lib/libc/src/stdio.c`, `lib/libc/src/stdlib.c`, `lib/libc/src/string.c`, `lib/libc/tests/test_printf.c`, `lib/posix/module.mk`, `lib/posix/include/errno.h`, `lib/posix/include/fcntl.h`, `lib/posix/include/pthread.h`, `lib/posix/include/unistd.h` |
+| Boards (`boards/`) | `boards/common/sections_ro.ld`, `boards/common/sections_bss.ld`, `boards/host/board.mk`, `boards/host/include/board.h`, `boards/host/src/tty_host.c`, `boards/host/src/tty_host.h`, `boards/armv7em_qemu/board.mk`, `boards/armv7em_qemu/include/board.h`, `boards/armv7em_qemu/link.ld`, `boards/armv7em_qemu/src/startup.c`, `boards/armv7em_qemu/src/timer.c` |
+| Example app submodule | `apps/example/` |

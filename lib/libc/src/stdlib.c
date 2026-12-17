@@ -1,5 +1,5 @@
 /**
- * @file lib/libc/stdlib.c
+ * @file lib/libc/src/stdlib.c
  * @brief Minimal standard library conversion routines for KokoOS.
  */
 

@@ -7,7 +7,7 @@ priority tickless deadline scheduling, device I/O, and optional POSIX
 compatibility.
 
 [Documentation](./docs/README.md) ·
-[Glossary](./docs/glossary.md) ·
+[Glossary](./docs/glossary.md#glossary) ·
 [Contributing](./AGENTS.md) ·
 [Website](./web/)
 
@@ -27,8 +27,9 @@ backend supplies context switching, interrupt locking, timing, and idle
 behavior.
 
 The repository supports a Linux host target for tests and development and an
-ARMv7E-M target for QEMU. The host uses cooperative `ucontext_t` fibers; ARM
-uses exception frames and PendSV.
+ARMv7E-M target for QEMU. Host targets use a fast SysV `x86_64` callee-save assembly
+context switch (with `ucontext_t` portable fallback); ARM uses Cortex-M exception
+frames and `PendSV`.
 
 ## Quick start
 
@@ -49,7 +50,7 @@ uses exception frames and PendSV.
 
    ```sh
    make run APPS=example KERNEL_MODULES="sync dyn_task join" \
-     OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+     OS_SERVICES="hooks app_spawn" \
      DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
    make check-sdk
    ```
@@ -63,10 +64,11 @@ The default target is `host`. Build and run the ARMv7E-M image with
 |---|---|---|
 | Boot and applications | `os/`, `apps/` | [Getting started](./docs/guide/Getting-Started.md) |
 | System architecture | `kernel/`, `os/`, `boards/` | [Architecture and boot flow](./docs/internals/Architecture.md) |
-| Build and configuration | `Makefile`, `boards/` | [Build system and configuration](./docs/reference/Build-and-Config.md) |
-| Application APIs | `include/app.h`, `apps/` | [Application development](./docs/guide/App-Development.md) |
-| Devices and libc | `fs/`, `drivers/`, `lib/libc/` | [OS APIs and drivers](./docs/reference/OS-API-Reference.md) |
-| Porting and acceleration | `kernel/arch/`, `boards/` | [Porting and hardware acceleration](./docs/internals/Porting-and-Hardware-Accel.md) |
+| Build and configuration | `Makefile`, `mk/`, `boards/` | [Build system and configuration](./docs/reference/Build-and-Config.md) |
+| Application APIs | `os/include/os/app.h`, `apps/` | [Application development](./docs/guide/App-Development.md) |
+| Devices and libraries | `fs/devfs/`, `drivers/tty/`, `lib/` | [OS APIs and drivers](./docs/reference/OS-API-Reference.md) |
+| Porting and HALs | `kernel/arch/`, `boards/` | [Porting and hardware backends](./docs/internals/Porting-and-Hardware-Accel.md) |
+| Performance & footprint | Benchmark suite & reports | [Metrics](./docs/reference/Metrics.md) |
 | Source reading path | Repository-wide | [Codebase reading guide](./docs/guide/Reading-Guide.md) |
 
 ## Requirements

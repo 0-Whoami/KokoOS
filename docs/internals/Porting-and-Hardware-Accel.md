@@ -1,56 +1,40 @@
-# Porting and hardware acceleration
+# Porting and Hardware Backends
 
-Porting KokoOS means implementing the CPU architecture contract
-(`kernel/include/arch.h`) and, for embedded boards, the board timer and startup
-contracts (`boards/<board>/`).
+Porting KokoOS means implementing [`kernel/include/kernel/internal/arch.h`](../../kernel/include/kernel/internal/arch.h) under `kernel/arch/<arch>/` and board configuration, linker scripts, startup, and timer drivers under `boards/<board>/`.
 
-## Porting boundaries
+## Porting Boundaries
 
-1. [`kernel/include/arch.h`](../../kernel/include/arch.h) declares CPU,
-   monotonic counter, one-shot deadline, and atomic idle operations.
-2. `kernel/arch/<arch>/` implements CPU context, interrupt masking, and wait
-   mechanics.
-3. `boards/<board>/` supplies toolchain/config defaults (`config.mk`), linker
-   script (`memory.ld` / `sections.ld`), reset startup (`startup.c`), and
-   board timer hardware (`timer.c`).
+1. [`kernel/include/kernel/internal/arch.h`](../../kernel/include/kernel/internal/arch.h) declares CPU context, interrupt-masking, counter/deadline, idle wait, and stack-guard interfaces.
+2. `kernel/arch/<arch>/` implements architecture-specific context switching and inline helpers (such as [`kernel/arch/arm/armv7em/include/arch_inline.h`](../../kernel/arch/arm/armv7em/include/arch_inline.h)).
+3. `boards/<board>/` provides `board.mk`, `include/board.h`, linker script, startup code, and hardware timer driver.
 
-## Architecture contract
+## Architecture Contract
 
 | Function | Responsibility |
 |---|---|
-| `arch_init()` | Initialize timer, interrupt priorities, FPU/MPU, and lock state |
+| `arch_init()` | Initialize timer, exception priorities, FPU/MPU, and IRQ state |
 | `arch_stack_init()` | Build initial task frame calling `entry(arg)` -> `on_exit(ret)` |
 | `arch_start_first_task()` | Launch first task |
-| `arch_switch_context()` | Switch context (host) or pend PendSV (ARM) |
-| `arch_yield()` | Request deferred reschedule |
-| `arch_irq_lock()` / `arch_irq_unlock()` | Nested interrupt critical sections |
-| `arch_counter_read()` | Read 64-bit monotonic counter in `COUNTER_HZ` units |
+| `arch_switch_context()` | Switch context immediately (`host`) or via pending flag |
+| `arch_yield()` | Request deferred PendSV reschedule on ARM |
+| `arch_irq_lock()` / `arch_irq_unlock()` | Nested critical sections (`BASEPRI` on ARM, counter on host) |
+| `arch_counter_read()` | Read `COUNTER_BITS`-wide monotonic counter in `COUNTER_HZ` units |
 | `arch_deadline_set()` / `arch_deadline_disable()` | Arm or disarm one-shot deadline wakeup |
-| `arch_deadline_pending()` | Check pending timer wakeup before idle sleep |
-| `arch_idle_wait()` | Atomically unmask interrupts and wait for wakeup |
-| `arch_stop_scheduler()` | Halt CPU or return to host boot context |
-| `arch_prepare_next_task()` | Save outgoing SP and apply MPU/stack guard |
+| `arch_deadline_pending()` | Check pending timer wakeup before idle `WFI` |
+| `arch_idle_wait()` | Atomically unmask interrupts and wait for wakeup (`dsb; wfi` on ARM, `SYS_clock_nanosleep` or fake clock on host) |
+| `arch_stop_scheduler()` | Halt CPU or return to host boot stack |
+| `arch_prepare_next_task()` | Save outgoing SP, advance `sched_ctx`, and reprogram MPU only when `next != prev` |
 
-### ARMv7E-M and MPS2-AN386 timer backend
+## ARMv7E-M & MPS2-AN386 Backend
 
-In default tickless mode (`ENABLE_PERIODIC_TICK=0`),
-[`boards/armv7em_qemu/timer.c`](../../boards/armv7em_qemu/timer.c) uses the
-MPS2-AN386 CMSDK APB Dual-Timer (`DualTimer_Handler`, IRQ 10 in
-[`boards/armv7em_qemu/startup.c`](../../boards/armv7em_qemu/startup.c)):
-Timer 1 runs as a free-running 32-bit wrap counter extended to 64 bits via
-`wrap_epoch`, and Timer 2 runs as a one-shot countdown timer with `/1`, `/16`,
-or `/256` prescaling.
+- **PendSV Fast Path ([`kernel/arch/arm/armv7em/src/context.S`](../../kernel/arch/arm/armv7em/src/context.S)):** Loads consolidated `sched_ctx` (`{ current, pending }`) with one literal-pool load, skips MPU overhead when `!(HAS_MPU || ENABLE_STACK_GUARD)`, preserves optional lazy-stacked `s16-s31` via `EXC_RETURN` bit `4` (`HAS_FPU=1`), and restores `BASEPRI` followed by `isb`.
+- **HAL ([`kernel/arch/arm/armv7em/src/arch.c`](../../kernel/arch/arm/armv7em/src/arch.c)):** Configures PendSV priority, FPU `CPACR`/`FPCCR`, optional MPU 32-byte stack guard region, and atomic `PRIMASK`/`BASEPRI`/`WFI` idle wait.
+- **Board Startup & Timer ([`boards/armv7em_qemu/src/startup.c`](../../boards/armv7em_qemu/src/startup.c), [`boards/armv7em_qemu/src/timer.c`](../../boards/armv7em_qemu/src/timer.c)):** Under `COUNTER_BITS=32` (default), CMSDK Timer 1 runs continuously as a free-running 32-bit up-counter (`~0u - TIMER1_VALUE`), avoiding interrupt-driven `wrap_epoch` handling while Timer 2 (`DualTimer_Handler`, IRQ 10) fires single-shot `/1`, `/16`, or `/256` prescaled countdowns.
 
-`arch_idle_wait()` in
-[`kernel/arch/arm/armv7em/arch.c`](../../kernel/arch/arm/armv7em/arch.c) holds
-`PRIMASK=1` while dropping `BASEPRI=0`, verifies `!arch_deadline_pending()`,
-executes `dsb; wfi`, and restores `BASEPRI=KERNEL_IRQ_PRIO` before `cpsie i`.
+## Host Backend (`x86_64` & Portable Fallback)
 
-## Hardware acceleration
-
-`kernel/include/accel.h` selects `accel_crc32()`, `accel_copy()`, and
-`accel_dot_i16()` at compile time via `HAS_CRC`, `CRC32_FAST`, `HAS_DMA`, and
-`HAS_DSP`.
+- [`kernel/arch/host/src/context_x86_64.S`](../../kernel/arch/host/src/context_x86_64.S) switches callee-saved SysV AMD64 registers (`rbp`, `rbx`, `r12`-`r15`) in ~140 ns roundtrip without `swapcontext()` syscalls.
+- [`kernel/arch/host/src/arch.c`](../../kernel/arch/host/src/arch.c) falls back to `ucontext_t` on non-`x86_64` hosts and implements deterministic fake-clock hooks (`kernel/tests/hooks.h`) for deadline-wrap testing.
 
 **Previous:** [OS APIs and drivers](../reference/OS-API-Reference.md) |
 **Next:** [Codebase reading guide](../guide/Reading-Guide.md)

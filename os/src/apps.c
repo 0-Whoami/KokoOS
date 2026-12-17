@@ -1,5 +1,5 @@
 /**
- * @file os/app_runtime.c
+ * @file os/src/apps.c
  * @brief Optional OS application discovery, spawn, lifecycle hooks, and event broadcast.
  */
 

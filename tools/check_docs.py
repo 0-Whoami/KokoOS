@@ -86,11 +86,13 @@ def markdown_files(root: Path) -> list[Path]:
     ]
     for pattern in (
         "README.md",
+        "kernel/readme.md",
         "kernel/README.md",
         "os/README.md",
         "drivers/*/README.md",
         "fs/*/README.md",
         "lib/*/README.md",
+        "boards/README.md",
         "boards/*/README.md",
     ):
         for path in root.glob(pattern):

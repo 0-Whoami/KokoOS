@@ -1,5 +1,5 @@
 /**
- * @file drivers/tty_host.c
+ * @file boards/host/src/tty_host.c
  * @brief Host-side TTY backend forwarding console I/O to Linux stdin/stdout syscalls.
  */
 

@@ -38,35 +38,59 @@ EXPAND_ONLY_PREDEF     = NO
 INCLUDE_PATH           = kernel/include \
                          os/include \
                          lib/libc/include \
-                         lib/posix/include
+                         lib/posix/include \
+                         boards/armv7em_qemu/include
 PREDEFINED             = __attribute__(x)= \
                          __typeof__(x)=int \
+                         __extension__= \
                          _Noreturn= \
+                         _Static_assert(c,m)= \
+                         static_assert(c,m)= \
+                         OS_NONNULL(...)= \
+                         OS_WARN_UNUSED= \
+                         OS_LIKELY(x)=x \
+                         OS_UNLIKELY(x)=x \
+                         OS_CONST= \
+                         OS_PURE= \
+                         OS_STATIC_ASSERT(c,m)= \
+                         OS_ALIGNOF(t)=4 \
+                         TASK_STATIC_ASSERT_(c,m)= \
+                         EVENT_STATIC_ASSERT_(c,m)= \
                          restrict= \
                          TARGET_HOST=0 \
                          TARGET_ARMV7EM=1 \
+                         BUILD_DEBUG=1 \
+                         ENABLE_RUNTIME_CHECKS=1 \
+                         COUNTER_BITS=32 \
+                         COUNTER_HZ=25000000ULL \
+                         MAX_PRIORITIES=32 \
+                         MAX_TASKS=16 \
+                         DEFAULT_STACK_SIZE=2048u \
+                         IDLE_STACK_SIZE=512u \
+                         RR_SLICE_US=1000u \
+                         KERNEL_IRQ_PRIO=0x80 \
+                         TASK_STACK_ALIGN=8u \
                          ENABLE_SYNC=1 \
                          ENABLE_CONDVAR=1 \
                          ENABLE_DYN_TASK=1 \
+                         MAX_DYNAMIC_TASKS=4 \
                          ENABLE_TASK_JOIN=1 \
                          ENABLE_TASK_ERRNO=1 \
                          ENABLE_STACK_GUARD=1 \
-                         ENABLE_PERIODIC_TICK=0 \
                          MUTEX_PRIORITY_INHERIT=1 \
-                         ENABLE_APP_HOOKS=1 \
-                         ENABLE_SLEEP_HOOKS=1 \
-                         ENABLE_EVENTS=1 \
+                         ENABLE_HOOKS=1 \
                          ENABLE_APP_SPAWN=1 \
+                         MAX_SPAWN_SLOTS=4 \
                          ENABLE_POSIX=1 \
                          ENABLE_DEVFS=1 \
+                         MAX_FILES=16 \
                          ENABLE_LIBC=1 \
                          ENABLE_PRINTF_64=1 \
-                         ENABLE_FD_ACCESS_CHECK=1 \
+                         ENABLE_PRINTF_HEX=1 \
+                         ENABLE_PRINTF_WIDTH=1 \
+                         PRINTF_BUF_SIZE=256 \
                          HAS_FPU=1 \
-                         HAS_MPU=1 \
-                         HAS_DSP=1 \
-                         HAS_CRC=0 \
-                         HAS_DMA=0
+                         HAS_MPU=1
 
 SOURCE_BROWSER         = YES
 INLINE_SOURCES         = NO

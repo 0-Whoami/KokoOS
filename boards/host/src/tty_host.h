@@ -1,5 +1,5 @@
 /**
- * @file drivers/tty_host.h
+ * @file boards/host/src/tty_host.h
  * @brief Host-side TTY backend prototypes shared between tty.c and tty_host.c.
  */
 

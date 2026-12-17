@@ -44,7 +44,7 @@ Build and run the example application with its required components:
 ```sh
 make run APPS=example \
   KERNEL_MODULES="sync dyn_task join" \
-  OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+  OS_SERVICES="hooks app_spawn" \
   DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
 ```
 
@@ -61,15 +61,15 @@ make apps-list
 make firmware TARGET=armv7em_qemu \
   APPS=example \
   KERNEL_MODULES="sync dyn_task join" \
-  OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+  OS_SERVICES="hooks app_spawn" \
   DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
 make qemu TARGET=armv7em_qemu
 ```
 
 ## Override configuration
 
-Override `BUILD=debug|release` or `kernel/include/kernel_config.h` /
-`include/os_config.h` variables on the Make command line:
+Override `BUILD=debug|release` or `CONFIG_KEYS` defaults from `kernel/module.mk`,
+`os/module.mk`, and `boards/*/board.mk` on the Make command line:
 
 ```sh
 make test BUILD=release

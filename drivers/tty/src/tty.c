@@ -1,5 +1,5 @@
 /**
- * @file drivers/tty.c
+ * @file drivers/tty/src/tty.c
  * @brief Console TTY device driver ("tty0") for MPS2 CMSDK UART and host builds.
  */
 

@@ -1,5 +1,5 @@
 /**
- * @file boards/armv7em_qemu/startup.c
+ * @file boards/armv7em_qemu/src/startup.c
  * @brief ARMv7E-M (QEMU MPS2-AN386) reset startup, RAM init, and core+IRQ vector table.
  */
 

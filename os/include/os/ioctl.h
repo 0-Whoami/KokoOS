@@ -1,5 +1,5 @@
 /**
- * @file include/ioctl.h
+ * @file os/include/os/ioctl.h
  * @brief Device I/O control command encoding macros.
  */
 

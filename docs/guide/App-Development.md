@@ -1,9 +1,9 @@
 # Application development
 
 KokoOS applications are ordinary C or C++ entry functions combined with
-compile-time registration macros. The macros produce a descriptor, opaque task
-control storage (`task_storage_t`), and a stack. The linker collects those objects
-into sections that `os/boot.c` discovers at boot.
+compile-time registration macros. The macros produce a descriptor, a direct
+task control block (`task_t` in `.bss.tcbs.1`), and a stack. The linker collects
+those objects into sections that `os/src/boot.c` discovers at boot.
 
 The registration model avoids a runtime app registry and avoids dynamic
 allocation. It also makes an application's memory requirements visible at
@@ -21,14 +21,14 @@ The entry is not a process. It runs inside a KokoOS task and shares the
 system address space with every other application. The descriptor supplies
 the name, function, static storage, priority, roles, and flags.
 
-`app_entry_t` is declared in `include/app.h`:
+`app_entry_t` is declared in `os/include/os/app.h`:
 
 | Field | Type | Purpose |
 |---|---|---|
 | `name` | `const char *` | Unique lookup name |
-| `entry` | `int (*)(int, char **)` | Entry function; null identifies a service descriptor |
-| `tcb` | `task_storage_t *` | Opaque static task storage in `.bss.app_tcbs` |
-| `stack` | `void *` | Static stack in `.bss.app_stacks` |
+| `entry` | `app_entry_fn_t` (`int (*)(int, char **)`) | Entry function; null identifies a service descriptor |
+| `tcb` | `task_t *` | Direct static task control block in `.bss.tcbs.1` |
+| `stack` | `uint8_t *` | Static stack in `.bss.app_stacks` |
 | `stack_size` | `uint32_t` | Stack capacity in bytes |
 | `roles` | `uint8_t` | Launch and classification bits |
 | `flags` | `uint8_t` | Reserved behavior hints |
@@ -56,7 +56,7 @@ Roles are classification bits. `APP_ROLE_APP` does not start an entry.
 
 ### Flags
 
-The header defines (`include/app.h`):
+The header defines (`os/include/os/app.h`):
 
 - `APP_FLAG_NONE` (`0u`): default behavior;
 - `APP_FLAG_NO_AUTOSTART` (`1u << 0`): suppresses auto-start in `os_boot()`;
@@ -66,9 +66,9 @@ The header defines (`include/app.h`):
 
 `ENTRY_DEFINE_EX()` creates three objects:
 
-1. `_app_tcb_<ident>` in `.bss.app_tcbs`;
+1. `_app_tcb_<ident>` in `.bss.tcbs.1`;
 2. `_app_stk_<ident>` in `.bss.app_stacks`;
-3. `_app_entry_<ident>` in `.apps`.
+3. `app_<ident>` in `.apps` (external anchor enforcing link-time uniqueness across TUs).
 
 The macro checks:
 
@@ -172,7 +172,7 @@ The runner calls the entry and then runs `.app_exit` hooks whose descriptor
 pointer matches that entry. The entry's integer return value is passed to the
 scheduler as the task exit value.
 
-The boot loop ignores `sched_task_create_static()` errors. A descriptor that
+The boot loop ignores `task_create_static()` errors. A descriptor that
 does not meet the startup conditions is not started.
 
 ## Hooks
@@ -188,15 +188,11 @@ The hook macros place callbacks in dedicated linker sections:
 | `APP_ON_SLEEP(fn)` | `.app_sleep` | Before idle sleep |
 | `APP_ON_WAKE(fn)` | `.app_wake` | After idle wake |
 
-The hook macros are compile-time gated:
+The hook macros are compile-time gated by `ENABLE_HOOKS` (`OS_SERVICES=hooks`):
 
-- app hooks require `ENABLE_APP_HOOKS`;
-- event hooks also require `ENABLE_EVENTS`;
-- sleep and wake hooks require `ENABLE_SLEEP_HOOKS`.
+- `APP_ON_INIT(fn)`, `ENTRY_ON_EXIT(ident, fn)`, `APP_ON_EVENT(fn)`, `APP_ON_SLEEP(fn)`, and `APP_ON_WAKE(fn)` emit active section entries when `ENABLE_HOOKS == 1`.
 
-When disabled, the macro emits a checked no-op declaration. `app_init()` return
-values are currently ignored. Event broadcasting returns the last non-zero
-handler result, or zero if every handler succeeds or no handler exists.
+When `ENABLE_HOOKS == 0`, each macro emits a checked no-op using `&(fn)` so undefined or null symbols still fail at compile time. `app_init()` return values are ignored. Event broadcasting returns the last non-zero handler result, or zero if every handler succeeds or no handler exists.
 
 ## Spawning entries
 
@@ -240,34 +236,33 @@ When custom arguments are not requested, the entry receives the default
 
 | Result | Meaning |
 |---|---|
-| `-1` | Name missing or entry function null |
+| `-EINVAL` | Name missing, invalid argument, or entry function null |
 | `-EAGAIN` | No handoff slot, or `MAX_SPAWN_SLOTS == 0` |
 | `-EBUSY` | Static TCB busy and dynamic tasks disabled |
-| positive `EINVAL` or `EAGAIN` | Scheduler or pthread creation failure |
+| `-ENOMEM` / `-EAGAIN` | Dynamic pool exhausted or scheduler creation failure |
 
-The API returns a negative value for its own errors and positive errno values
-from scheduler and pthread APIs. Callers must not treat every failure as
-`-errno`.
+All KokoOS APIs return `EOK` (`0`) on success or a negative `-Exxx` error code
+from `<kernel/status.h>`.
 
 ## Build modes
 
-Apps use their own `Makefile` (`apps/<name>/Makefile`) to compile sources and
-produce a single relocatable object (`app_<name>.o`) linked directly into the
-KokoOS firmware image without `--whole-archive` or symbol rewriting.
+Apps use their own `module.mk` (`apps/<name>/module.mk`) to add sources (`APP_SRCS`)
+and per-app flags so firmware builds compile them into an app archive linked
+into KokoOS without `--whole-archive` or symbol rewriting.
 
 Use:
 
 ```sh
 make run APPS=example \
   KERNEL_MODULES="sync dyn_task join" \
-  OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+  OS_SERVICES="hooks app_spawn" \
   DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
 make test
 ```
 
 ## C++ wrappers
 
-`include/app.hpp` provides non-polymorphic C++23 wrappers for mutexes,
+`os/include/os/app.hpp` provides non-polymorphic C++23 wrappers for mutexes,
 condition variables, files (`io_open` / `io_close`), SPSC queues, and event flags.
 
 `os::File` is move-only and stores one descriptor. `os::MutexGuard` releases

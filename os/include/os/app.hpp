@@ -1,5 +1,5 @@
 /**
- * @file include/app.hpp
+ * @file os/include/os/app.hpp
  * @brief C++23 zero-overhead RAII and lock-free concurrency wrappers over native OS APIs.
  */
 

@@ -1,5 +1,5 @@
 /**
- * @file lib/libc/string.c
+ * @file lib/libc/src/string.c
  * @brief Freestanding memory and string manipulation primitives for KokoOS.
  */
 
