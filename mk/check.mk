@@ -27,6 +27,9 @@ check-map: $(BUILD_DIR)/.build.sig $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(L
 	done
 	@echo "  MAP OK ($(BUILD_DIR)/os.map)"
 
+check-elf: firmware
+	python3 tools/check_elf.py $(OUT_BIN)
+
 check-boundaries:
 	@! grep -rnE '#include.*(usr/|os/|drivers/|fs/|lib/|boards/|pthread\.h|errno\.h)' kernel/src kernel/include kernel/arch
 	@! grep -rnE '#include.*(drivers/|fs/|lib/)' os/
@@ -44,7 +47,9 @@ test:
 	@./build/host/$(TOOLCHAIN)/$(BUILD)/os > $(BUILD_DIR)/sdk_test.log && cat $(BUILD_DIR)/sdk_test.log && \
 		grep -q '\[test_sdk_c\] ALL TESTS PASSED' $(BUILD_DIR)/sdk_test.log && \
 		grep -q '\[test_sdk_cpp\] ALL TESTS PASSED' $(BUILD_DIR)/sdk_test.log
-	@+$(MAKE) --no-print-directory -C apps/example test
+
+test-bench:
+	@+$(MAKE) --no-print-directory -C apps/example test-bench
 
 run: firmware
 ifneq ($(CPU_ARCH),host)

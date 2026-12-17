@@ -12,15 +12,14 @@ from urllib.parse import unquote, urlsplit
 
 SOURCE_ROOTS = (
     "kernel/src",
-    "kernel/modules",
     "kernel/include",
     "kernel/arch",
     "os",
     "fs",
     "drivers",
     "lib",
-    "include",
     "boards",
+    "mk",
 )
 SOURCE_SUFFIXES = {
     ".c",
@@ -77,14 +76,27 @@ def tracked_sources(root: Path) -> list[str]:
 
 
 def markdown_files(root: Path) -> list[Path]:
-    """Return Markdown files in the documentation trees."""
-    return sorted(
+    """Return Markdown files in docs/ and component READMEs."""
+    files = [
         path
-        for directory in (root / "docs", root / "kernel" / "docs")
+        for directory in (root / "docs",)
         if directory.is_dir()
         for path in directory.rglob("*.md")
         if path.is_file()
-    )
+    ]
+    for pattern in (
+        "README.md",
+        "kernel/README.md",
+        "os/README.md",
+        "drivers/*/README.md",
+        "fs/*/README.md",
+        "lib/*/README.md",
+        "boards/*/README.md",
+    ):
+        for path in root.glob(pattern):
+            if path.is_file() and path not in files:
+                files.append(path)
+    return sorted(files)
 
 
 def strip_code_blocks(text: str) -> str:

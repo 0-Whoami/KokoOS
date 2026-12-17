@@ -29,6 +29,12 @@ jobs:
         run: |
           make -j4 test BUILD=debug
           make -j4 test BUILD=release
+          make test-bench
+          make -C tests/compile-fail check
+          make -j4 firmware BUILD=debug CFLAGS="-std=c2x -O2 -g -Wall -Wextra -Werror -Wshadow -Wmissing-prototypes -Wstrict-prototypes -fsanitize=undefined -fno-omit-frame-pointer" LDFLAGS="-fsanitize=undefined" APPS=example EXAMPLE_TESTS=1 KERNEL_MODULES="sync dyn_task join task_errno stack_guard" OS_SERVICES="hooks app_spawn" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+          ./build/host/gcc/debug/os | grep -q '\[test_sdk_c\] ALL TESTS PASSED'
+          make -C kernel clean && make -j4 -C kernel all CFLAGS="-std=c2x -O2 -g -Wall -Wextra -Werror -fanalyzer"
+          make clean
 
       - name: Run kernel microbenchmarks
         run: make -C kernel bench
@@ -36,15 +42,15 @@ jobs:
       - name: Test bare, full, linker map, and no-op builds
         run: |
           make clean
-          make -j4 firmware size BUILD=release
+          make -j4 firmware size check-elf BUILD=release
           make clean
-          make -j4 firmware check-map size BUILD=release APPS=example \
+          make -j4 firmware check-map check-elf size BUILD=release APPS=example \
             KERNEL_MODULES="sync dyn_task join task_errno stack_guard" \
-            OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+            OS_SERVICES="hooks app_spawn" \
             DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
           make -j4 firmware BUILD=release APPS=example \
             KERNEL_MODULES="sync dyn_task join task_errno stack_guard" \
-            OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+            OS_SERVICES="hooks app_spawn" \
             DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
 
       - name: Package and verify external SDK & reproducibility
@@ -52,6 +58,28 @@ jobs:
           make check-sdk BUILD=release KERNEL_MODULES="sync" LIBS="libc"
           make check-sdk BUILD=release KERNEL_MODULES="sync" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
           make check-reproducible BUILD=release KERNEL_MODULES="sync" LIBS="libc"
+
+  no-python:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Verify core builds and tests require zero python3
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/nopy"
+          printf '#!/bin/sh\necho "ERROR: python3 invoked in no-python job" >&2\nexit 99\n' > "$RUNNER_TEMP/nopy/python3"
+          chmod +x "$RUNNER_TEMP/nopy/python3"
+          export PATH="$RUNNER_TEMP/nopy:$PATH"
+          make -j4 firmware BUILD=release
+          make -j4 sdk KERNEL_MODULES="sync" LIBS="libc"
+          make check-sdk KERNEL_MODULES="sync" LIBS="libc"
+          make -j4 test BUILD=release
+          make -j4 -C kernel test
 
   host-clang:
     runs-on: ubuntu-latest
@@ -85,12 +113,12 @@ jobs:
 
       - name: Cross-compile ARM bare and full images + SDK
         run: |
-          make ARCH=arm clean firmware size BUILD=release
-          make TARGET=armv7em_qemu clean firmware check-map size BUILD=release APPS=example \
+          make TARGET=armv7em_qemu clean firmware check-elf size BUILD=release
+          make TARGET=armv7em_qemu clean firmware check-map check-elf size BUILD=release APPS=example \
             KERNEL_MODULES="sync dyn_task join task_errno stack_guard" \
-            OS_SERVICES="app_hooks sleep_hooks events app_spawn" \
+            OS_SERVICES="hooks app_spawn" \
             DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
-          make TARGET=armv7em_qemu check-sdk BUILD=release KERNEL_MODULES="sync" LIBS="libc"
+          make TARGET=armv7em_qemu check-sdk KERNEL_MODULES="sync" LIBS="libc" BUILD=release
 
       - name: QEMU boot smoke test
         shell: bash
