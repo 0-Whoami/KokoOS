@@ -16,21 +16,21 @@ Host targets run on Linux using fast `x86_64` callee-saved fibers (`kernel/arch/
 | Layer | Sources | Responsibilities | Dependencies |
 |---|---|---|---|
 | Applications | `apps/*/src`, `os/include/os/` | Register entries, use native C/C++ OS APIs | Public `kernel/include/kernel/`, `os/include/os/` (optional `lib/posix/include/`) |
-| Operating system | `os/`, `fs/devfs/`, `drivers/tty/`, `lib/libc/` | Boot, optional app spawn/hooks, descriptors, console, freestanding libc | `kernel/include/kernel/`, `os/include/os/`, `<board.h>` |
-| Kernel | `kernel/src/`, `kernel/include/kernel/` | Tasks, `.bss.tcbs.*`, tickless deadlines, waitqs, blocking events, sync, optional modules | Self-contained (`<config.h>` and `kernel/include/kernel/internal/arch.h` only) |
+| Operating system | `os/`, `fs/devfs/`, `drivers/tty/`, `lib/libc/` | Boot, optional app spawn/hooks, descriptors, console, freestanding libc | `kernel/include/kernel/`, `os/include/os/`, `<board/tty.h>` |
+| Kernel | `kernel/src/`, `kernel/include/kernel/` | Tasks, `.bss.tcbs.*`, tickless deadlines, waitqs, blocking events, sync, optional modules | Self-contained (`<config.h>`, `<kernel/arch.h>`, and `<kernel/board.h>` only) |
 | Architecture & board | `kernel/arch/`, `boards/` | Contexts, IRQ lock, timer, startup, linker scripts | CPU and board hardware |
 
-The kernel never includes `os/`, `fs/`, `drivers/`, `lib/`, `boards/`, `pthread.h`, or `errno.h`, and external layers never include `kernel/include/kernel/internal/` (`make check-boundaries` enforces this).
+The kernel never includes `os/`, `fs/`, `drivers/`, `lib/`, `boards/`, `pthread.h`, or `errno.h`, drivers/filesystems/libs/apps never include `sched.h`, `arch.h`, or `kernel/board.h`, and no `arch_*`/`board_*` declarations appear outside `arch.h`/`board.h`/port/board directories (`make check-boundaries` enforces this).
 
 Key source files:
 
-- [`os/src/boot.c`](../../os/src/boot.c) (`os/src/internal.h`) initializes the scheduler, installs non-empty idle hooks, dispatches `.init.*`, starts autostart entries, and enters `sched_start()`.
+- [`os/src/boot.c`](../../os/src/boot.c) (`os/src/os_priv.h`) initializes the scheduler, installs non-empty idle hooks, dispatches `.init.*`, starts autostart entries, and enters `sched_start()`.
 - [`os/src/apps.c`](../../os/src/apps.c) provides optional `app_find()`, `app_list()`, `app_spawn()`, and lifecycle hook dispatch when `OS_SERVICES` selects `hooks` or `app_spawn`.
 - [`lib/posix/include/`](../../lib/posix/README.md) supplies header-only `static inline` POSIX compatibility (`LIBS=posix`) via `-isystem` with zero ELF symbols.
 - [`fs/devfs/src/devfs.c`](../../fs/devfs/src/devfs.c) resolves `/dev/<name>` nodes and binds standard I/O descriptors `[0..2]` at compile time to `DEVICE_REF(tty0)`.
 - [`drivers/tty/src/tty.c`](../../drivers/tty/src/tty.c) ([`boards/host/src/tty_host.c`](../../boards/host/src/tty_host.c), [`boards/host/src/tty_host.h`](../../boards/host/src/tty_host.h)) provides `"tty0"`.
 - [`kernel/src/sched.c`](../../kernel/src/sched.c) owns ready queues, `waitq_t`, the tickless deadline list, and `sched_idle_task` in `.bss.tcbs.0`.
-- [`kernel/arch/host/src/arch.c`](../../kernel/arch/host/src/arch.c) and [`kernel/arch/host/src/context_x86_64.S`](../../kernel/arch/host/src/context_x86_64.S) implement host context switching, monotonic time, and fake-clock test hooks (`kernel/tests/hooks.h`).
+- [`kernel/arch/host/src/arch.c`](../../kernel/arch/host/src/arch.c) and [`kernel/arch/host/src/context_x86_64.S`](../../kernel/arch/host/src/context_x86_64.S) implement host context switching, monotonic time, and fake-clock test hooks (`kernel/arch/host/include/arch_hooks.h`).
 - [`kernel/arch/arm/armv7em/`](../../kernel/arch/arm/armv7em/src/arch.c) supplies ARMv7E-M `PendSV` (`context.S`), `BASEPRI`, FPU/MPU, and atomic idle `WFI`.
 
 ## Boot and Initialization

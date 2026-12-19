@@ -82,7 +82,6 @@ check-sdk: $(SDK_ARCHIVE)
 	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/kokoos-sdk-check.XXXXXX"); \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	tar -xzf "$(abspath $(SDK_ARCHIVE))" -C "$$tmp"; \
-	test ! -d "$$tmp/$(SDK_NAME)/include/kernel/internal"; \
 	for header in kernel/include/kernel/*.h; do \
 		[ -f "$$header" ] || continue; \
 		name=$$(basename "$$header"); \

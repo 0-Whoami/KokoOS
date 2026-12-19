@@ -40,8 +40,14 @@ check-elf: firmware
 check-boundaries:
 	@! grep -rnE '#include.*(usr/|os/|drivers/|fs/|lib/|boards/|pthread\.h|errno\.h)' kernel/src kernel/include kernel/arch
 	@! grep -rnE '#include.*(drivers/|fs/|lib/)' os/
-	@! grep -rnE '#include.*(kernel/internal/|sched\.h|arch\.h)' drivers/ fs/ lib/
-	@! grep -rnE '#include.*(kernel/internal/|sched\.h|arch\.h)' apps/example/src apps/example/tests apps/example/benchmark/ports/kokoos tests/
+	@! grep -rnE '#include.*(sched\.h|arch\.h|board\.h)' drivers/ fs/ lib/
+	@! grep -rnE '#include.*(sched\.h|arch\.h|board\.h)' apps/example/src apps/example/tests apps/example/benchmark/ports/kokoos tests/
+	@! find kernel/include kernel/src kernel/tests os drivers fs lib apps/example/src apps/example/tests apps/example/benchmark/ports/kokoos tests \
+		-type f \( -name '*.h' -o -name '*.hpp' -o -name '*.c' -o -name '*.cpp' -o -name '*.S' \) \
+		! -path 'kernel/include/kernel/arch.h' ! -path 'kernel/include/kernel/board.h' \
+		-exec grep -nE '^(extern[[:space:]]+|static[[:space:]]+inline[[:space:]]+|_Noreturn[[:space:]]+)*[A-Za-z_][A-Za-z0-9_[:space:]*]*\b(arch|board)_[A-Za-z0-9_]*[[:space:]]*\(|^[[:space:]]*\.(extern|global)[[:space:]]+(arch|board)_' {} + \
+		| grep -vE '^[^:]+:[0-9]+:[[:space:]]*return\b'
+	@test -z "$$(find . -not -path './.git*' -not -path '*/.git*' -not -path './build*' -not -path './kernel/build*' -not -path './apps/*/build*' -not -path './web*' -iname '*internal*')"
 	@echo "  BOUNDARIES OK"
 
 test:

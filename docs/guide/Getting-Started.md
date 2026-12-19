@@ -79,4 +79,4 @@ Generated configuration headers are written to
 `build/<target>/<toolchain>/<build>/config_include/config.h`.
 
 **Previous:** [Documentation home](../README.md) |
-**Next:** [Architecture and boot flow](../internals/Architecture.md)
+**Next:** [Architecture and boot flow](../design/Architecture.md)

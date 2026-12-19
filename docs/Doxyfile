@@ -36,6 +36,7 @@ ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = NO
 INCLUDE_PATH           = kernel/include \
+                         kernel/arch/arm/armv7em/include \
                          os/include \
                          lib/libc/include \
                          lib/posix/include \

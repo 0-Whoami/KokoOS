@@ -3,8 +3,8 @@
  * @brief Mandatory OS boot composition, unified initcall dispatch, and autostart launcher.
  */
 
-#include "internal.h"
-#include <kernel/internal/sched.h>
+#include "os_priv.h"
+#include <kernel/sched.h>
 #include <os/init.h>
 
 extern const init_call_t __start_init[];

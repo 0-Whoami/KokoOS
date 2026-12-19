@@ -3,9 +3,9 @@
  * @brief Optional OS application discovery, spawn, lifecycle hooks, and event broadcast.
  */
 
-#include "internal.h"
-#include <kernel/internal/arch.h>
-#include <kernel/internal/sched.h>
+#include "os_priv.h"
+#include <kernel/arch.h>
+#include <kernel/sched.h>
 #include <kernel/status.h>
 #include <string.h>
 

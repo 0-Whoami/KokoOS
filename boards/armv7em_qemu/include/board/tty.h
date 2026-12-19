@@ -1,10 +1,10 @@
 /**
- * @file boards/armv7em_qemu/include/board.h
- * @brief MPS2-AN386 (ARMv7E-M QEMU) board peripheral addresses and clocks.
+ * @file boards/armv7em_qemu/include/board/tty.h
+ * @brief MPS2-AN386 (ARMv7E-M QEMU) UART peripheral addresses and clock constants.
  */
 
-#ifndef BOARD_H
-#define BOARD_H
+#ifndef BOARD_TTY_H
+#define BOARD_TTY_H
 
 #define UART0_DATA     (*(volatile unsigned int *)0x40004000u)
 #define UART0_STATE    (*(volatile unsigned int *)0x40004004u)
@@ -13,4 +13,4 @@
 #define UART_CLOCK_HZ  25000000u
 #define UART_BAUD_RATE 115200u
 
-#endif /* BOARD_H */
+#endif /* BOARD_TTY_H */

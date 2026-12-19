@@ -1,12 +1,13 @@
 # Porting and Hardware Backends
 
-Porting KokoOS means implementing [`kernel/include/kernel/internal/arch.h`](../../kernel/include/kernel/internal/arch.h) under `kernel/arch/<arch>/` and board configuration, linker scripts, startup, and timer drivers under `boards/<board>/`.
+Porting KokoOS means implementing [`kernel/include/kernel/arch.h`](../../kernel/include/kernel/arch.h) under `kernel/arch/<arch>/` and board timer/TTY contracts ([`kernel/include/kernel/board.h`](../../kernel/include/kernel/board.h), `include/board/tty.h`), linker scripts, and startup code under `boards/<board>/`.
 
 ## Porting Boundaries
 
-1. [`kernel/include/kernel/internal/arch.h`](../../kernel/include/kernel/internal/arch.h) declares CPU context, interrupt-masking, counter/deadline, idle wait, and stack-guard interfaces.
-2. `kernel/arch/<arch>/` implements architecture-specific context switching and inline helpers (such as [`kernel/arch/arm/armv7em/include/arch_inline.h`](../../kernel/arch/arm/armv7em/include/arch_inline.h)).
-3. `boards/<board>/` provides `board.mk`, `include/board.h`, linker script, startup code, and hardware timer driver.
+1. [`kernel/include/kernel/arch.h`](../../kernel/include/kernel/arch.h) declares the CPU-portable context, interrupt-masking, counter/deadline, idle wait, and stack-guard contract, pulling inline fast paths from `<arch_inline.h>` via `-Ikernel/arch/<arch>/include`.
+2. [`kernel/include/kernel/board.h`](../../kernel/include/kernel/board.h) declares the kernel-called board hardware timer contract (`board_timer_init()`, `board_counter_read()`, `board_deadline_*()`).
+3. `kernel/arch/<arch>/` implements architecture-specific context switching and inline helpers (such as [`kernel/arch/arm/armv7em/include/arch_inline.h`](../../kernel/arch/arm/armv7em/include/arch_inline.h) and [`kernel/arch/host/include/arch_inline.h`](../../kernel/arch/host/include/arch_inline.h)).
+4. `boards/<board>/` provides `board.mk`, `include/board/tty.h`, linker script, startup code, and hardware timer driver.
 
 ## Architecture Contract
 
@@ -23,7 +24,6 @@ Porting KokoOS means implementing [`kernel/include/kernel/internal/arch.h`](../.
 | `arch_deadline_pending()` | Check pending timer wakeup before idle `WFI` |
 | `arch_idle_wait()` | Atomically unmask interrupts and wait for wakeup (`dsb; wfi` on ARM, `SYS_clock_nanosleep` or fake clock on host) |
 | `arch_stop_scheduler()` | Halt CPU or return to host boot stack |
-| `arch_prepare_next_task()` | Save outgoing SP, advance `sched_ctx`, and reprogram MPU only when `next != prev` |
 
 ## ARMv7E-M & MPS2-AN386 Backend
 
@@ -34,7 +34,7 @@ Porting KokoOS means implementing [`kernel/include/kernel/internal/arch.h`](../.
 ## Host Backend (`x86_64` & Portable Fallback)
 
 - [`kernel/arch/host/src/context_x86_64.S`](../../kernel/arch/host/src/context_x86_64.S) switches callee-saved SysV AMD64 registers (`rbp`, `rbx`, `r12`-`r15`) in ~140 ns roundtrip without `swapcontext()` syscalls.
-- [`kernel/arch/host/src/arch.c`](../../kernel/arch/host/src/arch.c) falls back to `ucontext_t` on non-`x86_64` hosts and implements deterministic fake-clock hooks (`kernel/tests/hooks.h`) for deadline-wrap testing.
+- [`kernel/arch/host/src/arch.c`](../../kernel/arch/host/src/arch.c) falls back to `ucontext_t` on non-`x86_64` hosts and implements deterministic fake-clock hooks (`kernel/arch/host/include/arch_hooks.h`) for deadline-wrap testing.
 
 **Previous:** [OS APIs and drivers](../reference/OS-API-Reference.md) |
 **Next:** [Codebase reading guide](../guide/Reading-Guide.md)

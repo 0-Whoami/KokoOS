@@ -19,7 +19,7 @@ KokoOS provides a static device I/O subsystem, native blocking synchronization a
 - `DEVICE_DEFINE_WITH_OPS(ident, name, ctx, ...)` and `DEVICE_DEFINE_SIMPLE(ident, name, read_fn, write_fn)` place `device_t dev_<ident>` in `.devices` using `&(fn)` identifier checks and global symbol anchors for duplicate detection.
 - `DEVICE_DECLARE(ident)` and `DEVICE_REF(ident)` allow compile-time binding without runtime `strcmp` scanning.
 
-The console driver [`drivers/tty/src/tty.c`](../../drivers/tty/src/tty.c) registers `tty0` via `DEVICE_DEFINE_SIMPLE(tty0, "tty0", tty_read, tty_write)`, delegating on host to [`boards/host/src/tty_host.c`](../../boards/host/src/tty_host.c) and on ARM to MPS2 UART0 registers defined in `<board.h>`.
+The console driver [`drivers/tty/src/tty.c`](../../drivers/tty/src/tty.c) registers `tty0` via `DEVICE_DEFINE_SIMPLE(tty0, "tty0", tty_read, tty_write)`, delegating on host to [`boards/host/src/tty_host.c`](../../boards/host/src/tty_host.c) and on ARM to MPS2 UART0 registers defined in `<board/tty.h>`.
 
 ### Descriptors (`fs/devfs/src/devfs.c` & `os/include/os/io.h`)
 
@@ -46,4 +46,4 @@ Compiled when `LIBS` includes `libc` (`ENABLE_LIBC=1`) and injected on ARM build
 Enabled via `LIBS=posix` (`ENABLE_POSIX=1`), exposing `<errno.h>`, `<fcntl.h>`, `<pthread.h>`, and `<unistd.h>` as pure `static inline` wrappers (`posix_status_(rc) = -rc` for positive `pthread_*` error codes; `-1` + `*task_errno_ptr()` for I/O) with zero emitted ELF symbols.
 
 **Previous:** [Application development](../guide/App-Development.md) |
-**Next:** [Porting and hardware backends](../internals/Porting-and-Hardware-Accel.md)
+**Next:** [Porting and hardware backends](../design/Porting-and-Hardware-Accel.md)

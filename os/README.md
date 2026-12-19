@@ -13,7 +13,7 @@ The `os/` layer bridges the standalone kernel with board drivers, filesystems, a
 - `os/module.mk` — Manifest defining `OS_VALID_SERVICES` (`hooks`, `app_spawn`) and `OS_KEYS`.
 - `os/src/boot.c` — `os_boot()`, `app_boot_runner()`, host `main()`.
 - `os/src/apps.c` — App discovery, dynamic spawn slots, exit/event/sleep/wake hook dispatch.
-- `os/src/internal.h` — Internal declarations shared between `boot.c` and `apps.c`.
+- `os/src/os_priv.h` — Private declarations shared between `boot.c` and `apps.c`.
 - `os/include/os/compiler.h` — `OS_NONNULL`, `OS_WARN_UNUSED` (`[[nodiscard]]` when supported), branch hints, `ENABLE_RUNTIME_CHECKS`.
 - `os/include/os/app.h` — C registration macros (`APP_DEFINE`, `ENTRY_DEFINE`, `SERVICE_DEFINE`, `APP_ON_*`), `app_entry_t`, `app_spawn()`.
 - `os/include/os/app.hpp` — Non-polymorphic C++20/23 RAII wrappers (`os::Mutex`, `os::MutexGuard`, `os::CondVar`, `os::File`, `os::SpscQueue`, `os::EventFlags`).

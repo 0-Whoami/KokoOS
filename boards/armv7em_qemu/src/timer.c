@@ -3,8 +3,9 @@
  * @brief MPS2-AN386 CMSDK APB Dual-Timer backend for monotonic time and one-shot deadlines.
  */
 
-#include <kernel/internal/arch.h>
-#include <kernel/internal/sched.h>
+#include <kernel/arch.h>
+#include <kernel/board.h>
+#include <kernel/sched.h>
 #include <stdint.h>
 
 #define DUALTIMER_BASE    0x40002000u

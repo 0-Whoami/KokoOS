@@ -2,9 +2,9 @@
 
 | Name | Purpose | Source depicted | Chapter |
 | --- | --- | --- | --- |
-| `three-layer-boundary.svg` | Show the boundaries between [app](../glossary.md#app), system, and [kernel](../glossary.md#kernel) layers. | `docs/internals/Architecture.md`, section 1 | `docs/internals/Architecture.md` |
-| `boot-flow.svg` | Show the [architecture](../glossary.md#architecture) chapter's boot sequence. | `docs/internals/Architecture.md` | `docs/internals/Architecture.md` |
-| `static-memory-layout.svg` | Show the static memory regions used by the system. | `docs/internals/Architecture.md`, section 2 | `docs/internals/Architecture.md` |
+| `three-layer-boundary.svg` | Show the boundaries between [app](../glossary.md#app), system, and [kernel](../glossary.md#kernel) layers. | `docs/design/Architecture.md`, section 1 | `docs/design/Architecture.md` |
+| `boot-flow.svg` | Show the [architecture](../glossary.md#architecture) chapter's boot sequence. | `docs/design/Architecture.md` | `docs/design/Architecture.md` |
+| `static-memory-layout.svg` | Show the static memory regions used by the system. | `docs/design/Architecture.md`, section 2 | `docs/design/Architecture.md` |
 | `app-section-packing.svg` | Show how [app](../glossary.md#app) sections are packed. | `docs/guide/App-Development.md` | `docs/guide/App-Development.md` |
 | `device-io-flow.svg` | Trace an application I/O call through descriptor resolution to a device callback. | `fs/devfs/src/devfs.c`, `os/include/os/device.h` | `docs/reference/OS-API-Reference.md` |
 | `kernel-task-lifecycle.svg` | Show the [kernel](../glossary.md#kernel) [task](../glossary.md#task) lifecycle. | `kernel/readme.md` | `kernel/readme.md` |

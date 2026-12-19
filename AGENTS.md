@@ -5,6 +5,7 @@
 - Write code in flow-of-execution order: definitions appear before use.
 - No prototype or forward declarations for internal functions.
 - Keep reading top-down; avoid jumping between distant parts of a file.
+- Keep header boundaries to two tiers: public (`<component>/include/<component>/`, exported to SDK; CPU-portable `arch_*` contract only in `kernel/include/kernel/arch.h`, board timer contract only in `kernel/include/kernel/board.h`) and private (`<component>/src/`). Enforce module visibility via per-module `-I` (`self + REQUIRES`) and `make check-boundaries` with zero `internal/` header trees.
 
 ## Economy
 

@@ -3,9 +3,10 @@
 LIBC_ISYS_FLAG := $(if $(filter-out host,$(CPU_ARCH)),$(if $(filter 1,$(ENABLE_LIBC)),-isystem $(CURDIR)/$(LIBC_INC_DIR),),)
 POSIX_INC_FLAG := $(if $(filter 1,$(ENABLE_POSIX)),-isystem $(CURDIR)/$(POSIX_INC_DIR),)
 
-KERNEL_INC_FLAGS     := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include
-BOARD_INC_FLAGS      := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/$(BOARD_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/$(OS_INC_DIR) $(LIBC_ISYS_FLAG)
-OS_INC_FLAGS         := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/$(OS_INC_DIR) -I$(CURDIR)/kernel/include $(LIBC_ISYS_FLAG)
+KERNEL_ARCH_INC_FLAG := -I$(CURDIR)/kernel/arch/$(CPU_ARCH)/include
+KERNEL_INC_FLAGS     := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include $(KERNEL_ARCH_INC_FLAG)
+BOARD_INC_FLAGS      := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/$(BOARD_INC_DIR) -I$(CURDIR)/kernel/include $(KERNEL_ARCH_INC_FLAG) -I$(CURDIR)/$(OS_INC_DIR) $(LIBC_ISYS_FLAG)
+OS_INC_FLAGS         := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/$(OS_INC_DIR) -I$(CURDIR)/kernel/include $(KERNEL_ARCH_INC_FLAG) $(LIBC_ISYS_FLAG)
 DRV_INC_FLAGS        := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/$(OS_INC_DIR) -I$(CURDIR)/$(BOARD_INC_DIR) $(LIBC_ISYS_FLAG)
 FS_INC_FLAGS         := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/$(OS_INC_DIR) $(LIBC_ISYS_FLAG)
 LIBC_SELF_INC_FLAGS  := -I$(CURDIR)/$(CFG_INC_DIR) -I$(CURDIR)/$(LIBC_INC_DIR) -I$(CURDIR)/kernel/include -I$(CURDIR)/$(OS_INC_DIR)

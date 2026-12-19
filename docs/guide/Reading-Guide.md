@@ -20,15 +20,15 @@ libraries, and applications.
 |---:|---|---|
 | 1 | `boards/armv7em_qemu/src/startup.c` | Reset handler, vector table, and `os_boot()` |
 | 2 | `os/include/os/{init,app,compiler}.h` | Initcall/app registration macros and compile-time checks |
-| 3 | `os/src/boot.c`, `os/src/internal.h` | `os_boot()`, `.init.*` table dispatch, app launch |
+| 3 | `os/src/boot.c`, `os/src/os_priv.h` | `os_boot()`, `.init.*` table dispatch, app launch |
 | 4 | `os/src/apps.c` | App discovery, `app_spawn()`, hooks, and events |
 
 ## Phase 3: Kernel core and optional modules
 
 | Order | Source | Focus |
 |---:|---|---|
-| 1 | `kernel/include/kernel/status.h`, `kernel/include/kernel/internal/debug.h` | Unified `-Exxx` status codes and debug assertions |
-| 2 | `kernel/include/kernel/{task,task_layout,time,waitq}.h`, `kernel/src/{sched.c,internal.h}` | Priority queues, 32-bit tickless deadlines, `.bss.tcbs.*` static tasks |
+| 1 | `kernel/include/kernel/status.h`, `kernel/include/kernel/debug.h` | Unified `-Exxx` status codes and debug assertions |
+| 2 | `kernel/include/kernel/{task,task_layout,time,waitq,sched}.h`, `kernel/src/{sched.c,sched_priv.h}` | Priority queues, 32-bit tickless deadlines, `.bss.tcbs.*` static tasks |
 | 3 | `kernel/include/kernel/{sync,event}.h`, `kernel/src/{sync.c,event.c}` | Direct `mutex_t` (PI), `cond_t`, and blocking `event_t` |
 | 4 | `kernel/src/{dyn_task.c,task_join.c,task_errno.c,stack_guard.c}` | Compile-time optional kernel modules |
 
@@ -36,8 +36,8 @@ libraries, and applications.
 
 | Order | Source | Focus |
 |---:|---|---|
-| 1 | `kernel/include/kernel/internal/arch.h` | CPU and board timer port contract |
-| 2 | `kernel/arch/host/src/{arch.c,context_x86_64.S}`, `kernel/tests/hooks.h` | x86-64 / `ucontext_t` fibers, `CLOCK_MONOTONIC`, and fake-clock hooks |
+| 1 | `kernel/include/kernel/arch.h`, `kernel/include/kernel/board.h` | CPU and board timer port contracts |
+| 2 | `kernel/arch/host/include/{arch_inline,arch_hooks}.h`, `kernel/arch/host/src/{arch.c,context_x86_64.S}` | x86-64 / `ucontext_t` fibers, `CLOCK_MONOTONIC`, and fake-clock hooks |
 | 3 | `kernel/arch/arm/armv7em/{src/arch.c,include/arch_inline.h,src/context.S}` | PendSV, BASEPRI, atomic `WFI`, FPU, MPU |
 | 4 | `boards/armv7em_qemu/src/timer.c` | MPS2-AN386 CMSDK Dual-Timer 32-bit counter and one-shot compare |
 
@@ -60,5 +60,5 @@ libraries, and applications.
 | 4 | `lib/posix/include/{errno,fcntl,pthread,unistd}.h` | Header-only optional POSIX compatibility layer (`LIBS=posix`) |
 | 5 | `apps/example/` | Example firmware app and C/C++ integration tests |
 
-**Previous:** [Porting and hardware acceleration](../internals/Porting-and-Hardware-Accel.md) |
+**Previous:** [Porting and hardware acceleration](../design/Porting-and-Hardware-Accel.md) |
 **Back to:** [Documentation home](../README.md)

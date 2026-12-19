@@ -3,7 +3,7 @@
  * @brief Console TTY device driver ("tty0") for MPS2 CMSDK UART and host builds.
  */
 
-#include <board.h>
+#include <board/tty.h>
 #include <kernel/config.h>
 #include <os/device.h>
 #include <os/init.h>

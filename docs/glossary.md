@@ -8,12 +8,12 @@ See `os/include/os/app.h` (`app_entry_t`).
 ## architecture
 
 A CPU-specific implementation of KokoOS's task and interrupt contracts.
-See `kernel/include/kernel/internal/arch.h`.
+See `kernel/include/kernel/arch.h`.
 
 ## architecture backend
 
 The target-specific code that starts tasks, switches contexts, and manages interrupts.
-See `kernel/include/kernel/internal/arch.h` (`arch_init`).
+See `kernel/include/kernel/arch.h` (`arch_init`).
 
 ## ARMv7E-M
 
@@ -23,7 +23,7 @@ See `kernel/include/kernel/config.h` (`TARGET_ARMV7EM`).
 ## BASEPRI
 
 An ARMv7E-M register that masks interrupts at or below a selected priority.
-See `kernel/include/kernel/internal/arch.h` (`arch_irq_lock`).
+See `kernel/include/kernel/arch.h` (`arch_irq_lock`).
 
 ## bss
 
@@ -43,7 +43,7 @@ See `Makefile` (`CONFIG_KEYS`).
 ## canary
 
 A known value placed near a stack boundary to detect overwrite.
-See `kernel/include/kernel/internal/arch.h` (`arch_stack_guard_init`).
+See `kernel/include/kernel/arch.h` (`arch_stack_guard_init`).
 
 ## command
 
@@ -73,12 +73,12 @@ See `Makefile` (`CONFIG_KEYS`).
 ## context switch
 
 The save-and-restore operation that moves CPU execution from one task to another.
-See `kernel/include/kernel/internal/arch.h` (`arch_switch_context`).
+See `kernel/include/kernel/arch.h` (`arch_switch_context`).
 
 ## critical section
 
 A short region where interrupts or signals are masked to protect shared state.
-See `kernel/include/kernel/internal/arch.h` (`arch_irq_lock`).
+See `kernel/include/kernel/arch.h` (`arch_irq_lock`).
 
 ## daemon
 
@@ -128,7 +128,7 @@ See `os/include/os/event.h` (`event_flags_t`).
 ## exception frame
 
 The saved CPU register set that an ARM exception uses to enter and leave a handler.
-See `kernel/include/kernel/internal/arch.h` (`arch_stack_init`).
+See `kernel/include/kernel/arch.h` (`arch_stack_init`).
 
 ## file descriptor
 
@@ -148,7 +148,7 @@ See `lib/libc/include/string.h` (`os_memcpy`).
 ## hardware abstraction
 
 A boundary that lets the OS use a common interface across different hardware.
-See `kernel/include/kernel/internal/arch.h`.
+See `kernel/include/kernel/arch.h`.
 
 ## host target
 
@@ -173,7 +173,7 @@ See `os/include/os/ioctl.h` (`IOCTL_CMD_SIZE`).
 ## IRQ
 
 A hardware interrupt that can pause normal execution.
-See `kernel/include/kernel/internal/arch.h` (`arch_irq_lock`).
+See `kernel/include/kernel/arch.h` (`arch_irq_lock`).
 
 ## ISR
 
@@ -293,7 +293,7 @@ See `os/include/os/spsc.h` (`SPSC_DEFINE`).
 ## stack frame
 
 The saved register and local-data area associated with one task or function context.
-See `kernel/include/kernel/internal/arch.h` (`arch_stack_init`).
+See `kernel/include/kernel/arch.h` (`arch_stack_init`).
 
 ## stack guard
 
@@ -323,7 +323,7 @@ See `.gitmodules`.
 ## SysTick
 
 The ARMv7E-M timer that advances KokoOS ticks.
-See `kernel/include/kernel/internal/arch.h` (`arch_init`).
+See `kernel/include/kernel/arch.h` (`arch_init`).
 
 ## task
 

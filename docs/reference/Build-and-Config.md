@@ -76,5 +76,5 @@ Prerequisites: `LIBS=posix` requires `KERNEL_MODULES` to include `sync`, `dyn_ta
 
 Targets automatically derived: `TARGET_ARMV7EM`, `TARGET_HOST`, `BUILD_DEBUG`, `TASK_STACK_ALIGN`, `MUTEX_PRIORITY_INHERIT`, `ENABLE_CONDVAR`, `ENABLE_SYNC`, `ENABLE_DYN_TASK`, `ENABLE_TASK_JOIN`, `ENABLE_TASK_ERRNO`, `ENABLE_STACK_GUARD`, `ENABLE_HOOKS`, `ENABLE_APP_SPAWN`, `ENABLE_DEVFS`, `ENABLE_LIBC`, `ENABLE_POSIX`.
 
-**Previous:** [Architecture and boot flow](../internals/Architecture.md) |
+**Previous:** [Architecture and boot flow](../design/Architecture.md) |
 **Next:** [Application development](../guide/App-Development.md)

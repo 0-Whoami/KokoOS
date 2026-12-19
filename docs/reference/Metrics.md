@@ -115,3 +115,19 @@ Measured on `TARGET=armv7em_qemu BUILD=release TOOLCHAIN=gcc APPS=example EXAMPL
 
 - **GCC ARM (`-Os -flto`):** Saves **-516 B `.text`** (bare) / **-284 B `.text`, -96 B `.bss`** (benchmark), passes `check-map`, `check-elf`, host tests, and QEMU benchmarks cleanly.
 - **Clang ARM (`TOOLCHAIN=clang`):** Blocked locally by missing `ld.lld` executable in this environment, so `ENABLE_LTO` remains opt-in (`ENABLE_LTO ?= 0`) by default while fully supported and verified via `ENABLE_LTO=1`.
+
+---
+
+## Two-Tier Header & Port Contract Refactor Gate
+
+Retiring `kernel/include/kernel/internal/`, moving `sched.h`/`arch.h`/`debug.h` to `kernel/include/kernel/`, isolating `board_*` in `kernel/include/kernel/board.h` (+ `boards/<b>/include/board/tty.h`), moving identical `arch_*` helpers out of `arch.h`, and removing `internal` paths (`sched_priv.h`, `os_priv.h`, `docs/design/`):
+
+- **ARM Binary Identity (`TARGET=armv7em_qemu BUILD=release`, full modules):** `arm-none-eabi-objcopy -O binary` is **byte-identical (`cmp -s`)** to before the refactor (`7,320 B`; `ELF OK`: `text=7296 B, data=24 B, bss=15456 B`).
+- **Host Section Identity & Size (`TARGET=host BUILD=release`, full modules):** `size` (`text=12534 B, data=920 B, bss=467976 B, dec=481430 B`) and extracted `.text` (`9,929 B`), `.rodata` (`470 B`), and `.data` (`56 B`) sections are **`cmp -s` identical** to before the refactor.
+- **Verification Gates:**
+  - `make test BUILD=debug` & `make test BUILD=release` (`GCC`): Passed (`ALL KERNEL TESTS PASSED`, `[test_sdk_c]`, `[test_sdk_cpp]`, `ALL PRINTF TESTS PASSED`, `test_posix`).
+  - `make -C kernel test`: Passed (`sizeof(task_t)=64 sizeof(mutex_t)=16 sizeof(cond_t)=2`, `ALL KERNEL TESTS PASSED`).
+  - `make check-boundaries` (`BOUNDARIES OK`, including no non-contract `arch_`/`board_` declarations and zero `internal` paths).
+  - `make check-sdk` (host) & `make check-sdk TARGET=armv7em_qemu LIBS=libc`: Passed.
+  - `make -C tests/compile-fail check-strict`: Passed (`6` `XFAIL_OK`).
+  - No-Python `PATH` run (`make firmware BUILD=release`, `make sdk KERNEL_MODULES=sync LIBS=libc`, `make check-sdk KERNEL_MODULES=sync LIBS=libc`, `make test BUILD=release`): Passed.

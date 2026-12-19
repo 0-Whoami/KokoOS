@@ -63,11 +63,11 @@ The default target is `host`. Build and run the ARMv7E-M image with
 | Area | Sources | Documentation |
 |---|---|---|
 | Boot and applications | `os/`, `apps/` | [Getting started](./docs/guide/Getting-Started.md) |
-| System architecture | `kernel/`, `os/`, `boards/` | [Architecture and boot flow](./docs/internals/Architecture.md) |
+| System architecture | `kernel/`, `os/`, `boards/` | [Architecture and boot flow](./docs/design/Architecture.md) |
 | Build and configuration | `Makefile`, `mk/`, `boards/` | [Build system and configuration](./docs/reference/Build-and-Config.md) |
 | Application APIs | `os/include/os/app.h`, `apps/` | [Application development](./docs/guide/App-Development.md) |
 | Devices and libraries | `fs/devfs/`, `drivers/tty/`, `lib/` | [OS APIs and drivers](./docs/reference/OS-API-Reference.md) |
-| Porting and HALs | `kernel/arch/`, `boards/` | [Porting and hardware backends](./docs/internals/Porting-and-Hardware-Accel.md) |
+| Porting and HALs | `kernel/arch/`, `boards/` | [Porting and hardware backends](./docs/design/Porting-and-Hardware-Accel.md) |
 | Performance & footprint | Benchmark suite & reports | [Metrics](./docs/reference/Metrics.md) |
 | Source reading path | Repository-wide | [Codebase reading guide](./docs/guide/Reading-Guide.md) |
 
