@@ -75,7 +75,7 @@ test:
 	@./$(BUILD_DIR)/test_posix | grep -q '\[posix_interpose_test\] ALL TESTS PASSED'
 
 test-bench:
-	@+$(MAKE) --no-print-directory -C apps/example test-bench
+	@python3 -m unittest tools/test_example_benchmark.py
 
 run: firmware
 ifneq ($(CPU_ARCH),host)

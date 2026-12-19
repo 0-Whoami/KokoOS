@@ -84,43 +84,47 @@ The complete tool and target matrix is in
 ## Performance and footprint
 
 `make -C kernel bench` measures KokoOS kernel primitives on the host. The
-[RTOS benchmark workflow](./.github/workflows/performance.yml) runs the
-example app's self-contained queue ping-pong and mutex benchmark under KokoOS,
-FreeRTOS, and Zephyr on Cortex-M4 QEMU MPS2-AN386. Benchmark code and tests
-live in [`apps/example/benchmark/`](./apps/example/benchmark/) and
-[`apps/example/tests/`](./apps/example/tests/). It reports ELF text/data/BSS,
+example app's self-contained queue ping-pong and mutex benchmark runs under
+KokoOS, FreeRTOS, and Zephyr on Cortex-M4 QEMU MPS2-AN386. The benchmark
+workload lives in [`apps/example/benchmark/`](./apps/example/benchmark/); the
+runner and unit tests live in [`tools/example_benchmark.py`](./tools/example_benchmark.py)
+and [`tools/test_example_benchmark.py`](./tools/test_example_benchmark.py). It reports ELF text/data/BSS,
 flash load, static SRAM, raw binary size, and cycle-count median/p95. All three
 RTOS ports report through the MPS2 UART console.
 
-Run the comparison locally with the ARM GCC toolchain, QEMU, `west`, a Zephyr
-workspace, and a FreeRTOS-Kernel checkout:
+Run the comparison locally and refresh the table below before committing/pushing:
 
 ```sh
-FREERTOS_KERNEL_PATH=/path/to/FreeRTOS-Kernel \
-ZEPHYR_BASE=/path/to/zephyrproject/zephyr \
-python3 apps/example/benchmark/example_benchmark.py
+make bench-readme
 ```
 
-Benchmark reports are uploaded as GitHub Actions workflow artifacts and job
-summaries.
+`make bench-readme` expects `qemu-system-arm`, `arm-none-eabi-*`, `make`,
+`west`, and the `FREERTOS_KERNEL_PATH` (`V11.1.0`) and `ZEPHYR_BASE` (`v4.1.0`)
+environment variables pointing to existing checkouts; if anything is missing it
+reports all missing prerequisites and exits. Pass
+`BENCH_REPORT=/path/to/report.md` to update the README from an existing report
+without re-running the benchmark. The
+[RTOS benchmark workflow](./.github/workflows/performance.yml) is kept for
+manual `workflow_dispatch` runs only and does not run automatically on push or
+pull requests.
 
 <!-- RTOS_BENCHMARK_RESULTS_START -->
 ### Latest RTOS comparison — QEMU MPS2-AN386
 
 Shared example-app workload; Cortex-M4, `-Os`, statically allocated 2 KiB main/worker stacks, and 64 measured samples after 8 warm-ups. Queue latency is one blocking request/response round-trip. Mutex latency is one uncontended lock/unlock pair.
 
-- QEMU: `QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)`
-- ARM GCC: `arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119`
-- KokoOS: `fbdacc0`
+- QEMU: `QEMU emulator version 6.2.0 (Debian 1:6.2+dfsg-2ubuntu6.32)`
+- ARM GCC: `arm-none-eabi-gcc (15:10.3-2021.07-4) 10.3.1 20210621 (release)`
+- KokoOS: `e9f1002-dirty`
 - FreeRTOS-Kernel: `V11.1.0`
 - Zephyr: `v4.1.0`
 - Common compiler flags: `-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -Os`.
 
 | RTOS | ELF text+rodata (B) | .data (B) | .bss (B) | Flash load (text+data, B) | Static SRAM (.data+.bss, B) | Raw .bin (B) | Queue median / p95 (cycles) | Mutex median / p95 (cycles) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| KokoOS | 4,280 | 56 | 5,024 | 4,336 | 5,080 | 4,336 | 258 / 287 | 13 / 14 |
-| FreeRTOS | 7,764 | 4 | 6,144 | 7,768 | 6,148 | 7,768 | 210 / 222 | 32 / 34 |
-| Zephyr | 17,376 | 516 | 7,870 | 17,892 | 8,386 | 17,892 | 144 / 150 | 16 / 17 |
+| KokoOS | **5,172** | 24 | **5,204** | **5,196** | **5,228** | **5,196** | **126** / **153** | 27 / 30 |
+| FreeRTOS | 7,820 | **8** | 6,144 | 7,828 | 6,152 | 7,828 | 321 / 596 | 36 / 64 |
+| Zephyr | 17,440 | 516 | 7,870 | 17,956 | 8,386 | 17,956 | 217 / 244 | **18** / **18** |
 
 Cycle counts use the Cortex-M SysTick down-counter and wrap within one tick; measured operations must finish in less than one tick. QEMU cycle counts are emulator-specific, not physical hardware timing or power measurements. ELF sizes include each RTOS's required boot and runtime code; `.bss` includes statically reserved task stacks and other static storage. Raw `.bin` size includes any flash image gaps, while `Flash load` is the summed ELF text and initialized data.
 <!-- RTOS_BENCHMARK_RESULTS_END -->

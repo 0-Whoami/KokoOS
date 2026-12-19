@@ -47,10 +47,10 @@ apps-fetch:
 BENCH_REPORT ?= build/rtos-benchmark/report.md
 
 bench-readme:
-	@if [ ! -f "$(BENCH_REPORT)" ]; then \
-		python3 apps/example/benchmark/example_benchmark.py --report "$(BENCH_REPORT)"; \
+	@if [ "$(origin BENCH_REPORT)" != "command line" ] && [ "$(origin BENCH_REPORT)" != "environment" ] || [ ! -f "$(BENCH_REPORT)" ]; then \
+		python3 tools/example_benchmark.py --report "$(BENCH_REPORT)"; \
 	fi
-	python3 apps/example/benchmark/example_benchmark.py --update-readme-from "$(BENCH_REPORT)"
+	python3 tools/example_benchmark.py --update-readme-from "$(BENCH_REPORT)"
 
 docs:
 	@$(call MKDIR_P,build/docs)

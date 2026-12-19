@@ -54,7 +54,7 @@ jobs:
           ZEPHYR_BASE: ${{ github.workspace }}/zephyrproject/zephyr
           ZEPHYR_TOOLCHAIN_VARIANT: gnuarmemb
           GNUARMEMB_TOOLCHAIN_PATH: /usr
-        run: python3 apps/example/benchmark/example_benchmark.py
+        run: python3 tools/example_benchmark.py
 
       - name: Publish RTOS comparison summary
         if: always()
