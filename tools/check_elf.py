@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import re
+import shutil
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -14,7 +17,31 @@ ET_EXEC = 2
 EM_ARM = 40
 SHT_SYMTAB = 2
 SHT_NOBITS = 8
+SHT_ARM_ATTRIBUTES = 0x70000003
 SHF_ALLOC = 0x2
+
+# ARM EABI build attribute constants (AEABI v2.09).
+ATTR_FORMAT_VERSION = 0x41
+ATTR_SCOPE_FILE = 1
+ATTR_SCOPE_SECTION = 2
+ATTR_SCOPE_SYMBOL = 3
+TAG_CPU_RAW_NAME = 4
+TAG_CPU_NAME = 5
+TAG_FP_ARCH = 10
+TAG_ABI_VFP_ARGS = 28
+TAG_COMPATIBILITY = 32
+
+VFP_MNEMONICS = (
+    "vadd", "vsub", "vmul", "vdiv", "vldr", "vstr", "vmov",
+    "vpush", "vpop", "vstmdb", "vldmia", "vcvt", "vmrs", "vmsr", "vcmp",
+)
+OBJDUMP_SYMBOL_RE = re.compile(r"^[0-9a-f]+\s+<([^>]+)>:$")
+OBJDUMP_INSN_RE = re.compile(
+    r"^\s*[0-9a-f]+:\s+(?:[0-9a-f]{4}|[0-9a-f]{8})(?:\s+[0-9a-f]{4})?\s*\t\s*([a-z][a-z0-9.]*)\b"
+)
+VFP_OP_RE = re.compile(
+    r"^(?:" + "|".join(VFP_MNEMONICS) + r")(?:e)?(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)?(?:\.|$)"
+)
 
 
 class ElfError(RuntimeError):
@@ -136,7 +163,133 @@ def section_span_bytes(data: bytes, elf: dict, start_sym: str, stop_sym: str, en
     return data[off : off + span]
 
 
-def check_elf(path: Path, max_flash: int | None, max_bss: int | None) -> None:
+def read_uleb128(buf: bytes, off: int, end: int) -> tuple[int, int]:
+    val = 0
+    shift = 0
+    while True:
+        if off >= end:
+            raise ElfError("truncated ULEB128 in .ARM.attributes")
+        byte = buf[off]
+        off += 1
+        val |= (byte & 0x7F) << shift
+        if (byte & 0x80) == 0:
+            return val, off
+        shift += 7
+        if shift > 63:
+            raise ElfError("overflowed ULEB128 in .ARM.attributes")
+
+
+def read_ntbs(buf: bytes, off: int, end: int) -> tuple[str, int]:
+    nul = buf.find(b"\x00", off, end)
+    if nul < 0:
+        raise ElfError("unterminated string in .ARM.attributes")
+    return buf[off:nul].decode("utf-8", errors="replace"), nul + 1
+
+
+def parse_aeabi_file_attrs(data: bytes, section: dict) -> dict[int, int | str]:
+    start = section["offset"]
+    end = start + section["size"]
+    if end > len(data) or start >= end:
+        raise ElfError("invalid .ARM.attributes section bounds")
+    if data[start] != ATTR_FORMAT_VERSION:
+        raise ElfError(f"unsupported .ARM.attributes version 0x{data[start]:02x}")
+
+    attrs: dict[int, int | str] = {}
+    pos = start + 1
+    while pos < end:
+        if pos + 4 > end:
+            raise ElfError("truncated .ARM.attributes subsection header")
+        sub_len = struct.unpack_from("<I", data, pos)[0]
+        sub_end = pos + sub_len
+        if sub_len < 5 or sub_end > end:
+            raise ElfError("invalid .ARM.attributes subsection length")
+        vendor, cur = read_ntbs(data, pos + 4, sub_end)
+        if vendor == "aeabi":
+            while cur < sub_end:
+                scope = data[cur]
+                if cur + 5 > sub_end:
+                    raise ElfError("truncated .ARM.attributes sub-subsection header")
+                scope_len = struct.unpack_from("<I", data, cur + 1)[0]
+                scope_end = cur + scope_len
+                if scope_len < 5 or scope_end > sub_end:
+                    raise ElfError("invalid .ARM.attributes sub-subsection length")
+                p = cur + 5
+                if scope in (ATTR_SCOPE_SECTION, ATTR_SCOPE_SYMBOL):
+                    while True:
+                        idx, p = read_uleb128(data, p, scope_end)
+                        if idx == 0:
+                            break
+                if scope == ATTR_SCOPE_FILE:
+                    while p < scope_end:
+                        tag, p = read_uleb128(data, p, scope_end)
+                        if tag == TAG_COMPATIBILITY:
+                            flag, p = read_uleb128(data, p, scope_end)
+                            comp_vendor, p = read_ntbs(data, p, scope_end)
+                            attrs[tag] = f"{flag}:{comp_vendor}"
+                        elif tag in (TAG_CPU_RAW_NAME, TAG_CPU_NAME) or (tag > TAG_COMPATIBILITY and (tag & 1) == 1):
+                            sval, p = read_ntbs(data, p, scope_end)
+                            attrs[tag] = sval
+                        else:
+                            ival, p = read_uleb128(data, p, scope_end)
+                            attrs[tag] = ival
+                cur = scope_end
+        pos = sub_end
+    return attrs
+
+
+def check_no_fpu(path: Path, data: bytes, elf: dict) -> None:
+    attr_secs = [
+        s for s in elf["sections"]
+        if s["type"] == SHT_ARM_ATTRIBUTES or s["name"] == ".ARM.attributes"
+    ]
+    if not attr_secs:
+        raise ElfError("missing .ARM.attributes section required for --expect-no-fpu")
+
+    for sec in attr_secs:
+        attrs = parse_aeabi_file_attrs(data, sec)
+        fp_arch = attrs.get(TAG_FP_ARCH, 0)
+        vfp_args = attrs.get(TAG_ABI_VFP_ARGS, 0)
+        if vfp_args == 1:
+            raise ElfError("hard-float ABI detected (Tag_ABI_VFP_args == 1)")
+        if fp_arch != 0:
+            raise ElfError(f"FPU architecture detected (Tag_FP_arch == {fp_arch})")
+
+    objdump = shutil.which("arm-none-eabi-objdump")
+    if objdump is None:
+        print(
+            "  WARNING: arm-none-eabi-objdump not found; skipping VFP/FPU disassembly check",
+            file=sys.stderr,
+        )
+        return
+
+    proc = subprocess.run(
+        [objdump, "-d", str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    cur_symbol = "<unknown>"
+    for line in proc.stdout.splitlines():
+        sym_match = OBJDUMP_SYMBOL_RE.match(line)
+        if sym_match:
+            cur_symbol = sym_match.group(1)
+            continue
+        insn_match = OBJDUMP_INSN_RE.match(line)
+        if not insn_match:
+            continue
+        mnemonic = insn_match.group(1)
+        if VFP_OP_RE.match(mnemonic):
+            raise ElfError(
+                f"VFP/FPU instruction '{mnemonic}' found in {cur_symbol}: {line.strip()}"
+            )
+
+
+def check_elf(
+    path: Path,
+    max_flash: int | None,
+    max_bss: int | None,
+    expect_no_fpu: bool = False,
+) -> None:
     data = path.read_bytes()
     elf = parse_elf(data)
     syms = elf["symbols"]
@@ -204,7 +357,14 @@ def check_elf(path: Path, max_flash: int | None, max_bss: int | None) -> None:
                 raise ElfError(f"duplicate device name: {name}")
             dev_names.add(name)
 
-    print(f"  ELF OK ({path}: tcbs={total_tcbs // tcb_size}x{tcb_size}B, alloc_ro_rw={flash_bytes}B, nobits={bss_bytes}B)")
+    if expect_no_fpu and elf["e_machine"] == EM_ARM:
+        check_no_fpu(path, data, elf)
+
+    fpu_note = ", no-fpu" if (expect_no_fpu and elf["e_machine"] == EM_ARM) else ""
+    print(
+        f"  ELF OK ({path}: tcbs={total_tcbs // tcb_size}x{tcb_size}B, "
+        f"alloc_ro_rw={flash_bytes}B, nobits={bss_bytes}B{fpu_note})"
+    )
 
 
 def main() -> int:
@@ -212,11 +372,16 @@ def main() -> int:
     parser.add_argument("elf", type=Path, help="Path to linked ELF binary")
     parser.add_argument("--max-flash", type=int, default=None, help="Optional flash budget in bytes")
     parser.add_argument("--max-bss", type=int, default=None, help="Optional BSS budget in bytes")
+    parser.add_argument(
+        "--expect-no-fpu",
+        action="store_true",
+        help="Fail on ARM ELFs using hard-float ABI, FPU build attributes, or VFP/FPU opcodes",
+    )
     args = parser.parse_args()
 
     try:
-        check_elf(args.elf, args.max_flash, args.max_bss)
-    except (OSError, ElfError, struct.error) as err:
+        check_elf(args.elf, args.max_flash, args.max_bss, expect_no_fpu=args.expect_no_fpu)
+    except (OSError, ElfError, struct.error, subprocess.CalledProcessError) as err:
         print(f"ELF CHECK FAILED ({args.elf}): {err}", file=sys.stderr)
         return 1
     return 0

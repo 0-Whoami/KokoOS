@@ -77,7 +77,7 @@ $(BUILD_DIR)/apps/$(1)/app_$(1).o: export SDK_FLAGS       := $(APP_INC_FLAGS)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_OUT         := $(CURDIR)/$(BUILD_DIR)/apps/$(1)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_OBJECT      := $(CURDIR)/$(BUILD_DIR)/apps/$(1)/app_$(1).o
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_NAME        := $(1)
-$(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_CFLAGS      := $(if $(filter example,$(1)),$(if $(filter 1,$(EXAMPLE_BENCHMARK)),-DEXAMPLE_BENCHMARK=1,$(if $(filter 1,$(EXAMPLE_TESTS)),-DEXAMPLE_TESTS=1,)),)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export APP_CFLAGS      := $(if $(filter example,$(1)),$(if $(filter 1,$(EXAMPLE_BENCHMARK)),-DEXAMPLE_BENCHMARK=1,$(if $(filter 1,$(EXAMPLE_TESTS)),-DEXAMPLE_TESTS=1,$(if $(filter 1,$(EXAMPLE_QEMU_TESTS)),-DEXAMPLE_QEMU_TESTS=1,))),)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: $(CFG_INC_DIR)/config.h $(BUILD_DIR)/.build.sig $(wildcard os/include/os/*.h kernel/include/kernel/*.h) $(wildcard apps/$(1)/Makefile apps/$(1)/src/*.c apps/$(1)/src/*.cpp apps/$(1)/src/*.h apps/$(1)/src/*.S apps/$(1)/tests/*.c apps/$(1)/tests/*.cpp apps/$(1)/benchmark/*.c apps/$(1)/benchmark/*.h apps/$(1)/benchmark/ports/kokoos/*.c)
 	@$(call MKDIR_P,$$(dir $$@))
 	@echo "  APP  $(1)"

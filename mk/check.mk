@@ -77,6 +77,26 @@ test:
 test-bench:
 	@python3 -m unittest tools/test_example_benchmark.py
 
+QEMU_TEST_TIMEOUT := $(if $(shell command -v timeout 2>/dev/null),timeout 15,)
+QEMU_TEST_FLAGS   := -M mps2-an386 -cpu cortex-m4 -display none -monitor none -serial stdio -semihosting-config enable=on,target=native
+QEMU_TEST_COMMON  := TARGET=armv7em_qemu TOOLCHAIN=$(TOOLCHAIN) APPS=example EXAMPLE_QEMU_TESTS=1 \
+	KERNEL_MODULES="sync dyn_task join task_errno" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+QEMU_TEST_CHECK   := for marker in 'B1 PASS' 'B2 PASS' 'B3 PASS' 'B4 PASS' 'ALL TESTS PASSED'; do grep -q "\[test_qemu_arm\] $$marker" "$$log" || { printf 'Missing marker: [test_qemu_arm] %s\n' "$$marker" >&2; exit 1; }; done
+
+test-qemu:
+	@printf '  TEST-QEMU (BUILD=debug HAS_FPU=0)\n'
+	@+$(MAKE) --no-print-directory firmware $(QEMU_TEST_COMMON) BUILD=debug HAS_FPU=0
+	@python3 tools/check_elf.py --expect-no-fpu build/armv7em_qemu/$(TOOLCHAIN)/debug/os.elf
+	@log=build/armv7em_qemu/$(TOOLCHAIN)/debug/test_qemu_arm.log; $(QEMU_TEST_TIMEOUT) qemu-system-arm $(QEMU_TEST_FLAGS) -kernel build/armv7em_qemu/$(TOOLCHAIN)/debug/os.elf </dev/null > "$$log" 2>&1 || { cat "$$log"; exit 1; }; cat "$$log"; $(QEMU_TEST_CHECK)
+	@printf '  TEST-QEMU (BUILD=release HAS_FPU=0)\n'
+	@+$(MAKE) --no-print-directory firmware $(QEMU_TEST_COMMON) BUILD=release HAS_FPU=0
+	@python3 tools/check_elf.py --expect-no-fpu build/armv7em_qemu/$(TOOLCHAIN)/release/os.elf
+	@log=build/armv7em_qemu/$(TOOLCHAIN)/release/test_qemu_arm.log; $(QEMU_TEST_TIMEOUT) qemu-system-arm $(QEMU_TEST_FLAGS) -kernel build/armv7em_qemu/$(TOOLCHAIN)/release/os.elf </dev/null > "$$log" 2>&1 || { cat "$$log"; exit 1; }; cat "$$log"; $(QEMU_TEST_CHECK)
+	@printf '  TEST-QEMU (BUILD=release HAS_FPU=1)\n'
+	@+$(MAKE) --no-print-directory firmware $(QEMU_TEST_COMMON) BUILD=release HAS_FPU=1
+	@python3 tools/check_elf.py build/armv7em_qemu/$(TOOLCHAIN)/release/os.elf
+	@log=build/armv7em_qemu/$(TOOLCHAIN)/release/test_qemu_arm.log; $(QEMU_TEST_TIMEOUT) qemu-system-arm $(QEMU_TEST_FLAGS) -kernel build/armv7em_qemu/$(TOOLCHAIN)/release/os.elf </dev/null > "$$log" 2>&1 || { cat "$$log"; exit 1; }; cat "$$log"; $(QEMU_TEST_CHECK)
+
 run: firmware
 ifneq ($(CPU_ARCH),host)
 	$(error "make run is only supported on host target")

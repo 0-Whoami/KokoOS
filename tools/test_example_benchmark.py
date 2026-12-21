@@ -6,8 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from example_benchmark import (
-    Metric, Result, check_prerequisites, parse_metrics, render_report,
-    update_readme,
+    DEFAULT_ICOUNT, Metric, Result, build_qemu_cmd, check_prerequisites,
+    parse_metrics, render_report, update_readme,
 )
 
 
@@ -110,6 +110,19 @@ class ExampleBenchmarkTests(unittest.TestCase):
         self.assertIn("nonexistent-arm-prefix-objcopy", message)
         self.assertIn("FREERTOS_KERNEL_PATH (unset)", message)
         self.assertIn("ZEPHYR_BASE (unset)", message)
+
+    def test_build_qemu_cmd_includes_deterministic_icount_by_default(self):
+        cmd = build_qemu_cmd("qemu-system-arm", Path("os.elf"))
+        idx = cmd.index("-icount")
+        self.assertEqual(cmd[idx + 1], DEFAULT_ICOUNT)
+        self.assertEqual(cmd[-2:], ["-kernel", "os.elf"])
+
+        cmd_no_icount = build_qemu_cmd("qemu-system-arm", Path("os.elf"), icount=None)
+        self.assertNotIn("-icount", cmd_no_icount)
+
+        cmd_custom = build_qemu_cmd("qemu-system-arm", Path("os.elf"), icount="shift=1,align=off")
+        idx = cmd_custom.index("-icount")
+        self.assertEqual(cmd_custom[idx + 1], "shift=1,align=off")
 
 
 if __name__ == "__main__":

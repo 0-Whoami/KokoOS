@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BENCHMARK_DIR = ROOT / "apps/example/benchmark"
 SAMPLE_COUNT = 64
+DEFAULT_ICOUNT = "shift=0,align=off"
 METRICS = ("queue_pingpong_roundtrip", "mutex_lock_unlock")
 RESULT_PATTERN = re.compile(
     r"RTOSBENCH os=(\S+) metric=([a-z0-9_]+) median_cycles=(\d+) "
@@ -109,7 +110,9 @@ def source_revision(path: Path) -> str:
     ).stdout.strip()
 
 
-def run_qemu(qemu: str, image: Path, timeout: float) -> str:
+def build_qemu_cmd(
+    qemu: str, image: Path, icount: str | None = DEFAULT_ICOUNT
+) -> list[str]:
     args = [
         qemu,
         "-M", "mps2-an386",
@@ -120,8 +123,17 @@ def run_qemu(qemu: str, image: Path, timeout: float) -> str:
         "-d", "guest_errors",
         "-D", "/dev/stderr",
         "-semihosting-config", "enable=on,target=native",
-        "-kernel", str(image),
     ]
+    if icount:
+        args.extend(["-icount", icount])
+    args.extend(["-kernel", str(image)])
+    return args
+
+
+def run_qemu(
+    qemu: str, image: Path, timeout: float, icount: str | None = DEFAULT_ICOUNT
+) -> str:
+    args = build_qemu_cmd(qemu, image, icount=icount)
     print("+", " ".join(args), flush=True)
     process = subprocess.Popen(
         args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
@@ -250,10 +262,11 @@ def build_and_run(
         "FILESYSTEMS=devfs",
         "LIBS=libc",
     ]
+    icount = None if args.no_icount else args.icount
     command(["make", *koko_options, "firmware"], ROOT, env)
     koko_elf = ROOT / "build/armv7em_qemu/gcc/release/os.elf"
     koko_bin = ROOT / "build/armv7em_qemu/gcc/release/os.bin"
-    koko_output = run_qemu(qemu, koko_elf, args.timeout)
+    koko_output = run_qemu(qemu, koko_elf, args.timeout, icount=icount)
 
     freertos_dir = BENCHMARK_DIR / "ports/freertos"
     freertos_build = output_dir / "freertos"
@@ -268,7 +281,7 @@ def build_and_run(
     ], ROOT, env)
     freertos_elf = freertos_build / "freertos.elf"
     freertos_bin = freertos_build / "freertos.bin"
-    freertos_output = run_qemu(qemu, freertos_elf, args.timeout)
+    freertos_output = run_qemu(qemu, freertos_elf, args.timeout, icount=icount)
 
     zephyr_dir = BENCHMARK_DIR / "ports/zephyr"
     zephyr_build = output_dir / "zephyr"
@@ -279,7 +292,7 @@ def build_and_run(
     ], zephyr_base, env)
     zephyr_elf = zephyr_build / "zephyr/zephyr.elf"
     zephyr_bin = zephyr_build / "zephyr/zephyr.bin"
-    zephyr_output = run_qemu(qemu, zephyr_elf, args.timeout)
+    zephyr_output = run_qemu(qemu, zephyr_elf, args.timeout, icount=icount)
 
     results = [
         collect_result("KokoOS", koko_elf, koko_bin, koko_output, size_tool),
@@ -400,6 +413,18 @@ def main() -> int:
         "--pristine",
         action="store_true",
         help="Force a clean Zephyr rebuild (--pristine=always)",
+    )
+    parser.add_argument(
+        "--icount",
+        nargs="?",
+        const=DEFAULT_ICOUNT,
+        default=DEFAULT_ICOUNT,
+        help=f"QEMU -icount option for deterministic cycles (default: {DEFAULT_ICOUNT})",
+    )
+    parser.add_argument(
+        "--no-icount",
+        action="store_true",
+        help="Disable QEMU -icount flag",
     )
     args = parser.parse_args()
     if args.update_readme_from:
