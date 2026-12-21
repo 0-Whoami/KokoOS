@@ -20,8 +20,8 @@ check-apps:
 comma := ,
 MAP_MEM_FLAG := $(if $(filter gcc,$(TOOLCHAIN)),$(if $(filter-out host,$(CPU_ARCH)),-Wl$(comma)--print-memory-usage,),)
 
-check-map: $(BUILD_DIR)/.build.sig $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDS_FILES)
-	@$(CC) $(LDFLAGS) $(LDS_SEARCH_FLAG) -Wl,-Map=$(BUILD_DIR)/os.map $(MAP_MEM_FLAG) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDLIBS) -o $(OUT_BIN)
+check-map: $(BUILD_DIR)/.build.sig $(LINK_COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LIBC_ARCHIVE) $(LDS_FILES)
+	@$(CC) $(LDFLAGS) $(LDS_SEARCH_FLAG) -Wl,-Map=$(BUILD_DIR)/os.map $(MAP_MEM_FLAG) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(LINK_COMP_OBJS) $(LINK_APP_OBJS) $(KERNEL_LIB) $(LIBC_ARCHIVE) $(LDLIBS) -o $(OUT_BIN)
 	@for s in .text .data .bss; do \
 		grep -q "^$$s[[:space:]]" $(BUILD_DIR)/os.map || { printf "Missing section %s in map\n" "$$s" >&2; exit 1; }; \
 	done
@@ -81,7 +81,7 @@ QEMU_TEST_TIMEOUT := $(if $(shell command -v timeout 2>/dev/null),timeout 15,)
 QEMU_TEST_FLAGS   := -M mps2-an386 -cpu cortex-m4 -display none -monitor none -serial stdio -semihosting-config enable=on,target=native
 QEMU_TEST_COMMON  := TARGET=armv7em_qemu TOOLCHAIN=$(TOOLCHAIN) APPS=example EXAMPLE_QEMU_TESTS=1 \
 	KERNEL_MODULES="sync dyn_task join task_errno" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
-QEMU_TEST_CHECK   := for marker in 'B1 PASS' 'B2 PASS' 'B3 PASS' 'B4 PASS' 'ALL TESTS PASSED'; do grep -q "\[test_qemu_arm\] $$marker" "$$log" || { printf 'Missing marker: [test_qemu_arm] %s\n' "$$marker" >&2; exit 1; }; done
+QEMU_TEST_CHECK   := for marker in 'B1 PASS' 'B2 PASS' 'B3 PASS' 'B4 PASS' 'M1_COPY200 PASS' 'ALL TESTS PASSED'; do grep -q "\[test_qemu_arm\] $$marker" "$$log" || { printf 'Missing marker: [test_qemu_arm] %s\n' "$$marker" >&2; exit 1; }; done
 
 test-qemu:
 	@printf '  TEST-QEMU (BUILD=debug HAS_FPU=0)\n'

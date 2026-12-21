@@ -1,6 +1,6 @@
 CPU_ARCH       := arm/armv7em
 CROSS_COMPILE  ?= arm-none-eabi-
-HAS_FPU        ?= 1
+HAS_FPU        ?= 0
 ifeq ($(HAS_FPU),1)
 LLVM_TRIPLE    ?= armv7em-none-eabihf
 ARCH_CPU_FLAGS := -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard

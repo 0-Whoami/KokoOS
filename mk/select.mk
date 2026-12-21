@@ -69,7 +69,8 @@ $(error LIBS=posix requires KERNEL_MODULES+=task_errno)
 endif
 endif
 
-BUILD_DEBUG        := $(if $(filter debug,$(BUILD)),1,0)
+BUILD_DEBUG           := $(if $(filter debug,$(BUILD)),1,0)
+ENABLE_RUNTIME_CHECKS ?= $(if $(filter debug,$(BUILD)),1,0)
 ENABLE_SYNC        := $(if $(filter sync,$(KERNEL_MODULES)),1,0)
 ENABLE_DYN_TASK    := $(if $(filter dyn_task,$(KERNEL_MODULES)),1,0)
 MAX_DYNAMIC_TASKS  ?= $(if $(filter 1,$(ENABLE_DYN_TASK)),4,0)

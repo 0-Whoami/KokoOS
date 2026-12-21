@@ -31,7 +31,7 @@ typedef struct {
 DEVICE_DECLARE(tty0);
 
 /** @brief Compile-time bound standard I/O descriptors (`fd` `0..2` -> `tty0`). */
-static file_desc_t stdio_fds[3] = {
+static const file_desc_t stdio_fds[3] = {
     { DEVICE_REF(tty0), IO_RDONLY },
     { DEVICE_REF(tty0), IO_WRONLY },
     { DEVICE_REF(tty0), IO_WRONLY },
@@ -40,10 +40,19 @@ static file_desc_t stdio_fds[3] = {
 #if MAX_FILES > 3
 /** @brief Dynamic file descriptor slots (`fd` `3..MAX_FILES-1`). */
 static file_desc_t fd_table[MAX_FILES - 3];
+
+/** @brief Resolves dynamic descriptor index `fd` (`3..MAX_FILES-1`) to its mutable slot. */
+static inline file_desc_t *fd_slot(int fd)
+{
+    if ((unsigned)fd >= 3u && (unsigned)fd < (unsigned)MAX_FILES) {
+        return &fd_table[fd - 3];
+    }
+    return NULL;
+}
 #endif
 
-/** @brief Resolves descriptor index `fd` to its mutable slot (`NULL` if out of range). */
-static inline file_desc_t *fd_slot(int fd)
+/** @brief Resolves descriptor index `fd` to its read-only slot (`NULL` if out of range). */
+static inline const file_desc_t *fd_slot_ro(int fd)
 {
     if ((unsigned)fd < 3u) {
         return &stdio_fds[fd];
@@ -112,7 +121,7 @@ int io_open(const char *path, int flags)
 
 long io_read(int fd, void *buf, size_t count)
 {
-    const file_desc_t *slot = fd_slot(fd);
+    const file_desc_t *slot = fd_slot_ro(fd);
     if (!slot || !slot->dev) {
         return -EBADF;
     }
@@ -128,7 +137,7 @@ long io_read(int fd, void *buf, size_t count)
 
 long io_write(int fd, const void *buf, size_t count)
 {
-    const file_desc_t *slot = fd_slot(fd);
+    const file_desc_t *slot = fd_slot_ro(fd);
     if (!slot || !slot->dev) {
         return -EBADF;
     }
@@ -144,6 +153,15 @@ long io_write(int fd, const void *buf, size_t count)
 
 int io_close(int fd)
 {
+    if ((unsigned)fd < 3u) {
+        return -EPERM;
+    }
+#if MAX_FILES <= 3
+    return -EBADF;
+#else
+    if ((unsigned)fd >= (unsigned)MAX_FILES) {
+        return -EBADF;
+    }
     uint32_t     key  = critical_enter();
     file_desc_t *slot = fd_slot(fd);
     if (!slot || !slot->dev) {
@@ -159,11 +177,12 @@ int io_close(int fd)
         return dev->ops->close(dev->ctx);
     }
     return EOK;
+#endif
 }
 
 int io_ioctl(int fd, unsigned long request, void *arg)
 {
-    const file_desc_t *slot = fd_slot(fd);
+    const file_desc_t *slot = fd_slot_ro(fd);
     if (!slot || !slot->dev) {
         return -EBADF;
     }

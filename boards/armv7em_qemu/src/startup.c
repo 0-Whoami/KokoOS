@@ -37,10 +37,12 @@ __attribute__((weak)) void DualTimer_Handler(void)
 
 void Reset_Handler(void)
 {
-    uint32_t *src = &_sidata;
     uint32_t *dst = &_sdata;
-    while (dst < &_edata) {
-        *dst++ = *src++;
+    if (dst < &_edata) {
+        uint32_t *src = &_sidata;
+        do {
+            *dst++ = *src++;
+        } while (dst < &_edata);
     }
     for (dst = &_sbss; dst < &_ebss; dst++) {
         *dst = 0u;

@@ -22,9 +22,15 @@ KERNEL_MOD_OBJS    := $(patsubst kernel/%.c,$(KERNEL_DIR)/obj/%.o,$(KERNEL_MOD_S
 KERNEL_OBJS        := $(KERNEL_C_CORE_OBJS) $(KERNEL_ARCH_C_OBJS) $(KERNEL_ARCH_S_OBJS) $(KERNEL_MOD_OBJS)
 KERNEL_DEPS        := $(KERNEL_OBJS:.o=.d)
 
-COMP_OBJS   := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(COMP_C_SRCS)))
-DEPS        := $(COMP_OBJS:.o=.d) $(KERNEL_DEPS)
-APP_OBJECTS := $(foreach a,$(APPS),$(BUILD_DIR)/apps/$(a)/app_$(a).o)
+COMP_OBJS      := $(patsubst %,$(OBJ_DIR)/%.o,$(basename $(COMP_C_SRCS)))
+LIBC_STR_OBJ   := $(if $(filter 1,$(ENABLE_LIBC)),$(filter $(OBJ_DIR)/lib/libc/src/string.o,$(COMP_OBJS)),)
+LIBC_ARCHIVE   := $(if $(LIBC_STR_OBJ),$(BUILD_DIR)/liblibc.a,)
+LINK_COMP_OBJS := $(filter-out $(LIBC_STR_OBJ),$(COMP_OBJS))
+DEPS           := $(COMP_OBJS:.o=.d) $(KERNEL_DEPS)
+APP_OBJECTS    := $(foreach a,$(APPS),$(BUILD_DIR)/apps/$(a)/app_$(a).o)
+ifneq ($(strip $(APP_OBJECTS)),)
+LINK_APP_OBJS  := -Wl,--whole-archive $(APP_OBJECTS) -Wl,--no-whole-archive
+endif
 
 $(KERNEL_ARCH_C_OBJS): $(KERNEL_DIR)/obj/%.o: kernel/%.c $(CFG_INC_DIR)/config.h $(BUILD_DIR)/.build.sig
 	@$(call MKDIR_P,$(dir $@))
@@ -56,20 +62,28 @@ $(OBJ_DIR)/lib/posix/%: EXTRA_INC := $(POSIX_SELF_INC_FLAGS)
 $(OBJ_DIR)/lib/libc/src/string.o: lib/libc/src/string.c $(CFG_INC_DIR)/config.h $(BUILD_DIR)/.build.sig
 	@$(call MKDIR_P,$(dir $@))
 	@echo "  CC  $<"
-	@$(CC) $(CFLAGS) $(LIBC_STR_CFLAGS) $(LIBC_SELF_INC_FLAGS) -MMD -MP -c $< -o $@
+	@$(CC) $(CFLAGS) -fno-lto $(LIBC_STR_CFLAGS) $(LIBC_SELF_INC_FLAGS) -MMD -MP -c $< -o $@
+
+ifneq ($(LIBC_ARCHIVE),)
+$(LIBC_ARCHIVE): $(LIBC_STR_OBJ)
+	@$(call MKDIR_P,$(dir $@))
+	@rm -f $@
+	@$(AR) rcs $@ $^
+endif
 
 $(filter-out $(OBJ_DIR)/lib/libc/src/string.o,$(COMP_OBJS)): $(OBJ_DIR)/%.o: %.c $(CFG_INC_DIR)/config.h $(BUILD_DIR)/.build.sig
 	@$(call MKDIR_P,$(dir $@))
 	@echo "  CC  $<"
 	@$(CC) $(CFLAGS) $(EXTRA_INC) -MMD -MP -c $< -o $@
 
-components-build: $(KERNEL_LIB) $(COMP_OBJS)
+components-build: $(KERNEL_LIB) $(COMP_OBJS) $(LIBC_ARCHIVE)
 
 define APP_RULE
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_CC       := $(CC)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_CXX      := $(CXX)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_AS       := $(AS)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_LD       := $(LD)
+$(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_AR       := $(AR)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_CFLAGS   := $(CFLAGS)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_CXXFLAGS := $(CXXFLAGS)
 $(BUILD_DIR)/apps/$(1)/app_$(1).o: export TARGET_ASFLAGS  := $(ASFLAGS)
@@ -87,9 +101,9 @@ $(foreach a,$(APPS),$(eval $(call APP_RULE,$(a))))
 
 apps-build: $(APP_OBJECTS)
 
-$(OUT_BIN): $(BUILD_DIR)/.build.sig $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDS_FILES)
+$(OUT_BIN): $(BUILD_DIR)/.build.sig $(LINK_COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LIBC_ARCHIVE) $(LDS_FILES)
 	@echo "  LD  $@"
-	@$(CC) $(LDFLAGS) $(LDS_SEARCH_FLAG) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(COMP_OBJS) $(APP_OBJECTS) $(KERNEL_LIB) $(LDLIBS) -o $@
+	@$(CC) $(LDFLAGS) $(LDS_SEARCH_FLAG) $(if $(LDSCRIPT),-T$(LDSCRIPT),) $(LINK_COMP_OBJS) $(LINK_APP_OBJS) $(KERNEL_LIB) $(LIBC_ARCHIVE) $(LDLIBS) -o $@
 ifneq ($(CPU_ARCH),host)
 	@$(OBJCOPY) -O binary $@ $(BUILD_DIR)/os.bin
 endif

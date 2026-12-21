@@ -346,19 +346,10 @@ int os_puts(const char *s)
         s = "(null)";
     }
     size_t len = os_strlen(s);
-    if (len + 1u <= (size_t)PRINTF_BUF_SIZE) {
-        char line[PRINTF_BUF_SIZE];
-        if (len > 0u) {
-            os_memcpy(line, s, len);
-        }
-        line[len] = '\n';
-        (void)io_write(IO_STDOUT, line, len + 1u);
-    } else {
-        if (len > 0u) {
-            (void)io_write(IO_STDOUT, s, len);
-        }
-        (void)io_write(IO_STDOUT, "\n", 1u);
+    if (len > 0u) {
+        (void)io_write(IO_STDOUT, s, len);
     }
+    (void)io_write(IO_STDOUT, "\n", 1u);
     return (int)(len + 1u);
 }
 

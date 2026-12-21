@@ -97,7 +97,7 @@ int main(void)
     reset_capture();
     EXPECT_EQ_INT(os_puts("hello"), 6);
     EXPECT_EQ_STR(g_cap, "hello\n");
-    EXPECT_EQ_INT(g_write_calls, 1);
+    EXPECT_EQ_INT(g_write_calls, 2);
 
     fprintf(stdout, "ALL PRINTF TESTS PASSED\n");
     return 0;

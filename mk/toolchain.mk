@@ -2,7 +2,7 @@
 
 TOOLCHAIN  ?= gcc
 BUILD      ?= debug
-ENABLE_LTO ?= 0
+ENABLE_LTO ?= $(if $(filter release,$(BUILD)),1,0)
 
 SET_TOOL = $(if $(filter command line environment,$(origin $(1))),,$(eval $(1) := $(2)))
 
@@ -39,9 +39,23 @@ CXXSTD ?= -std=c++20
 
 COMMON_WARN_FLAGS := -Wall -Wextra -Werror -Werror=nonnull -Wshadow
 C_WARN_FLAGS      := $(COMMON_WARN_FLAGS) -Wmissing-prototypes -Wstrict-prototypes
-COMMON_OPT_FLAGS  := -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-math-errno
+COMMON_OPT_FLAGS  := -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-math-errno -fno-ident
 PREFIX_MAP_FLAGS  := -ffile-prefix-map=$(CURDIR)=.
-LTO_FLAGS         := $(if $(filter 1,$(ENABLE_LTO)),-flto,)
+ifeq ($(ENABLE_LTO),1)
+ifeq ($(TOOLCHAIN),gcc)
+LTO_AUTO_OK       := $(if $(strip $(DO_CONFIG_SYNC)),$(shell printf 'int f(void){return 0;}\n' | $(CC) -flto=auto -c -x c - -o /dev/null 2>/dev/null && echo 1),)
+LTO_FLAGS         := $(if $(filter 1,$(LTO_AUTO_OK)),-flto=auto,-flto)
+else
+LTO_FLAGS         := -flto
+endif
+else
+LTO_FLAGS         :=
+endif
+ifeq ($(TOOLCHAIN),clang)
+ifneq ($(findstring ld.lld,$(LD)),)
+LLD_ICF_FLAG      := -Wl,--icf=all
+endif
+endif
 
 ifeq ($(TOOLCHAIN),gcc)
 LIBC_STR_CFLAGS  ?= -fno-tree-loop-distribute-patterns
@@ -56,14 +70,14 @@ OPT_LEVEL  ?= -O2
 CFLAGS     ?= $(CSTD) $(OPT_LEVEL) -g $(C_WARN_FLAGS) $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(STACK_USAGE_FLAG) $(LTO_FLAGS)
 CXXFLAGS   ?= $(CXXSTD) $(OPT_LEVEL) -g $(COMMON_WARN_FLAGS) -fno-exceptions -fno-rtti -fno-threadsafe-statics $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
 ASFLAGS    ?= -x assembler-with-cpp -g
-LDFLAGS    ?= -Wl,--gc-sections -Wl,--sort-section=alignment -Wl,-O1 $(LTO_FLAGS)
+LDFLAGS    ?= -Wl,--gc-sections -Wl,--sort-section=alignment -Wl,-O1 $(LLD_ICF_FLAG) $(LTO_FLAGS)
 HAL_CFLAGS ?= $(CSTD) $(OPT_LEVEL) -g $(C_WARN_FLAGS) -D_GNU_SOURCE $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(STACK_USAGE_FLAG) $(LTO_FLAGS)
 else
 OPT_LEVEL  ?= -Os
 CFLAGS     ?= $(CSTD) $(ARCH_CPU_FLAGS) $(OPT_LEVEL) -g -ffreestanding $(C_WARN_FLAGS) $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(STACK_USAGE_FLAG) $(LTO_FLAGS)
 CXXFLAGS   ?= $(CXXSTD) $(ARCH_CPU_FLAGS) $(OPT_LEVEL) -g -ffreestanding $(COMMON_WARN_FLAGS) -fno-exceptions -fno-rtti -fno-threadsafe-statics $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
 ASFLAGS    ?= -x assembler-with-cpp $(ARCH_CPU_FLAGS) -g
-LDFLAGS    ?= $(ARCH_CPU_FLAGS) -nostdlib -Wl,--gc-sections -Wl,--sort-section=alignment -Wl,-O1 $(LTO_FLAGS)
+LDFLAGS    ?= $(ARCH_CPU_FLAGS) -nostdlib -Wl,--gc-sections -Wl,--sort-section=alignment -Wl,-O1 $(LLD_ICF_FLAG) $(LTO_FLAGS)
 LDLIBS     ?= -lgcc
 HAL_CFLAGS ?= $(CFLAGS)
 endif
