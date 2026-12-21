@@ -1,6 +1,6 @@
 /**
  * @file os/include/os/ipc.h
- * @brief Typed SPSC inter-task message channels backed directly by 2-byte kernel wait queues.
+ * @brief Typed SPSC inter-task message channels backed directly by 1-byte single-waiter slots.
  */
 
 #ifndef OS_IPC_H
@@ -22,18 +22,18 @@
     SPSC_DEFINE(name##_ring_, msg_type, (cap_pow2));                      \
     typedef struct name {                                                 \
         name##_ring_ ring;                                                \
-        waitq_t      rx_wq;                                               \
-        waitq_t      tx_wq;                                               \
+        wait1_t      rx_wq;                                               \
+        wait1_t      tx_wq;                                               \
     } name
 
 /** @brief Static initializer for a channel defined with @ref MSG_CHANNEL_DEFINE. */
-#define MSG_CHANNEL_INIT { SPSC_INIT, WAITQ_INIT, WAITQ_INIT }
+#define MSG_CHANNEL_INIT { SPSC_INIT, WAIT1_INIT, WAIT1_INIT }
 
 /** @brief Returns the compile-time capacity of a message channel. */
 #define MSG_CHANNEL_CAPACITY(ch) SPSC_CAPACITY(&(ch)->ring)
 
 /**
- * @brief Resets a message channel ring and both wait queues to empty.
+ * @brief Resets a message channel ring and both waiter slots to empty.
  *
  * Must only be called when no concurrent producer or consumer is accessing `ch`.
  *
@@ -42,8 +42,8 @@
 #define msg_reset(ch) do {                                                \
     __typeof__(ch) _msg_ch = (ch);                                        \
     spsc_reset(&_msg_ch->ring);                                           \
-    waitq_init(&_msg_ch->rx_wq);                                          \
-    waitq_init(&_msg_ch->tx_wq);                                          \
+    wait1_init(&_msg_ch->rx_wq);                                          \
+    wait1_init(&_msg_ch->tx_wq);                                          \
 } while (0)
 
 /** @brief Returns the current number of queued messages in `ch`. */
@@ -54,7 +54,7 @@
 #define msg_full(ch)  spsc_full(&(ch)->ring)
 
 /**
- * @brief Non-blocking send; wakes a blocked consumer if `rx_wq` is non-empty.
+ * @brief Non-blocking send; wakes a blocked consumer if `rx_wq` is occupied.
  *
  * @param ch  Channel pointer.
  * @param msg Value to enqueue.
@@ -65,15 +65,15 @@
     int _msg_rc = spsc_push(&_msg_ch->ring, (msg));                       \
     if (_msg_rc == EOK) {                                                 \
         __atomic_signal_fence(__ATOMIC_SEQ_CST);                          \
-        if (!waitq_empty(&_msg_ch->rx_wq)) {                              \
-            (void)waitq_wake_one(&_msg_ch->rx_wq);                        \
+        if (!wait1_empty(&_msg_ch->rx_wq)) {                              \
+            (void)wait1_wake_one(&_msg_ch->rx_wq);                        \
         }                                                                 \
     }                                                                     \
     _msg_rc;                                                              \
 })
 
 /**
- * @brief Non-blocking receive; wakes a blocked producer if `tx_wq` is non-empty.
+ * @brief Non-blocking receive; wakes a blocked producer if `tx_wq` is occupied.
  *
  * @param ch      Channel pointer.
  * @param out_ptr Destination pointer for popped message.
@@ -84,8 +84,8 @@
     int _msg_rc = spsc_pop(&_msg_ch->ring, (out_ptr));                    \
     if (_msg_rc == EOK) {                                                 \
         __atomic_signal_fence(__ATOMIC_SEQ_CST);                          \
-        if (!waitq_empty(&_msg_ch->tx_wq)) {                              \
-            (void)waitq_wake_one(&_msg_ch->tx_wq);                        \
+        if (!wait1_empty(&_msg_ch->tx_wq)) {                              \
+            (void)wait1_wake_one(&_msg_ch->tx_wq);                        \
         }                                                                 \
     }                                                                     \
     _msg_rc;                                                              \
@@ -99,8 +99,8 @@
     __typeof__(ch) _msg_ch = (ch);                                        \
     spsc_write_commit(&_msg_ch->ring);                                    \
     __atomic_signal_fence(__ATOMIC_SEQ_CST);                              \
-    if (!waitq_empty(&_msg_ch->rx_wq)) {                                  \
-        (void)waitq_wake_one(&_msg_ch->rx_wq);                            \
+    if (!wait1_empty(&_msg_ch->rx_wq)) {                                  \
+        (void)wait1_wake_one(&_msg_ch->rx_wq);                            \
     }                                                                     \
 } while (0)
 
@@ -112,8 +112,8 @@
     __typeof__(ch) _msg_ch = (ch);                                        \
     spsc_read_commit(&_msg_ch->ring);                                     \
     __atomic_signal_fence(__ATOMIC_SEQ_CST);                              \
-    if (!waitq_empty(&_msg_ch->tx_wq)) {                                  \
-        (void)waitq_wake_one(&_msg_ch->tx_wq);                            \
+    if (!wait1_empty(&_msg_ch->tx_wq)) {                                  \
+        (void)wait1_wake_one(&_msg_ch->tx_wq);                            \
     }                                                                     \
 } while (0)
 
@@ -136,7 +136,7 @@
             critical_exit(_msg_key);                                      \
             continue;                                                     \
         }                                                                 \
-        waitq_wait_locked(&_msg_rch->rx_wq, _msg_key);                    \
+        wait1_wait_locked(&_msg_rch->rx_wq, _msg_key);                    \
     }                                                                     \
     EOK;                                                                  \
 })
@@ -160,7 +160,7 @@
             critical_exit(_msg_key);                                      \
             continue;                                                     \
         }                                                                 \
-        waitq_wait_locked(&_msg_sch->tx_wq, _msg_key);                    \
+        wait1_wait_locked(&_msg_sch->tx_wq, _msg_key);                    \
     }                                                                     \
     EOK;                                                                  \
 })

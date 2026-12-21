@@ -39,6 +39,12 @@ SECTIONS
         _ebss = .;
     } > RAM
 
+    /DISCARD/ :
+    {
+        *(.discard.prio)
+        *(.discard.*)
+    }
+
     _estack = ORIGIN(RAM) + LENGTH(RAM);
 
     ASSERT(_svector == ORIGIN(FLASH), "ISR vector table must reside at ORIGIN(FLASH)")

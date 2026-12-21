@@ -5,6 +5,15 @@
 
 #include <stdint.h>
 
+#include <kernel/config.h>
+
+/** @brief Number of entries in the vector table (core-only when timers are disabled). */
+#if ENABLE_TIMERS
+#define ISR_VECTOR_LEN 27
+#else
+#define ISR_VECTOR_LEN 16
+#endif
+
 extern uint32_t _estack;
 extern uint32_t _sidata;
 extern uint32_t _sdata;
@@ -16,7 +25,9 @@ void os_boot(void);
 void Reset_Handler(void);
 void MemManage_Handler(void);
 void PendSV_Handler(void);
+#if ENABLE_TIMERS
 __attribute__((weak)) void DualTimer_Handler(void);
+#endif
 
 static void default_handler(void)
 {
@@ -30,10 +41,12 @@ __attribute__((weak)) void MemManage_Handler(void)
     default_handler();
 }
 
+#if ENABLE_TIMERS
 __attribute__((weak)) void DualTimer_Handler(void)
 {
     default_handler();
 }
+#endif
 
 void Reset_Handler(void)
 {
@@ -52,7 +65,7 @@ void Reset_Handler(void)
 }
 
 __attribute__((section(".isr_vector"), used))
-const void *const isr_vector[32] = {
+const void *const isr_vector[ISR_VECTOR_LEN] = {
     &_estack,
     Reset_Handler,
     default_handler, /* NMI */
@@ -66,7 +79,8 @@ const void *const isr_vector[32] = {
     0,
     PendSV_Handler,
     default_handler, /* SysTick */
-    /* External NVIC IRQs 0..15 */
+#if ENABLE_TIMERS
+    /* External NVIC IRQs 0..10 */
     default_handler, /* IRQ 0 */
     default_handler, /* IRQ 1 */
     default_handler, /* IRQ 2 */
@@ -77,10 +91,6 @@ const void *const isr_vector[32] = {
     default_handler, /* IRQ 7 */
     default_handler, /* IRQ 8 */
     default_handler, /* IRQ 9 */
-    DualTimer_Handler, /* IRQ 10: CMSDK APB Dual-Timer */
-    default_handler, /* IRQ 11 */
-    default_handler, /* IRQ 12 */
-    default_handler, /* IRQ 13 */
-    default_handler, /* IRQ 14 */
-    default_handler  /* IRQ 15 */
+    DualTimer_Handler /* IRQ 10: CMSDK APB Dual-Timer */
+#endif
 };

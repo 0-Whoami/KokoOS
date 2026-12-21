@@ -28,7 +28,8 @@ typedef struct {
     uint16_t        flags; /**< Open access mode and mode flags (`IO_*`). */
 } file_desc_t;
 
-DEVICE_DECLARE(tty0);
+/** @brief Optional console device; resolves to `NULL` when `tty` is not linked. */
+extern const device_t dev_tty0 __attribute__((weak));
 
 /** @brief Compile-time bound standard I/O descriptors (`fd` `0..2` -> `tty0`). */
 static const file_desc_t stdio_fds[3] = {

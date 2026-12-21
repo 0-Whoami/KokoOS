@@ -82,6 +82,29 @@ RR_SLICE_US        ?= 1000u
 ENABLE_HOOKS     := $(if $(filter hooks,$(OS_SERVICES)),1,0)
 ENABLE_APP_SPAWN := $(if $(filter app_spawn,$(OS_SERVICES)),1,0)
 MAX_SPAWN_SLOTS  ?= $(if $(filter 1,$(ENABLE_APP_SPAWN)),4,0)
+ENABLE_PI         ?= 0
+ENABLE_RR         ?= 0
+ENABLE_TIMERS     ?= 1
+ENABLE_CONDVAR    ?= $(ENABLE_SYNC)
+ENABLE_EVENT      ?= 1
+ENABLE_TASK_EXIT  ?= $(if $(filter 1,$(ENABLE_TASK_JOIN) $(ENABLE_APP_SPAWN) $(ENABLE_DYN_TASK)),1,0)
+UNIQUE_PRIORITIES ?= $(if $(filter 0|0|0|0,$(ENABLE_PI)|$(ENABLE_RR)|$(ENABLE_APP_SPAWN)|$(ENABLE_DYN_TASK)),1,0)
+
+ifeq ($(ENABLE_PI),1)
+ifneq ($(ENABLE_SYNC),1)
+$(error ENABLE_PI=1 requires KERNEL_MODULES+=sync (ENABLE_SYNC=1))
+endif
+endif
+ifeq ($(ENABLE_RR),1)
+ifneq ($(ENABLE_TIMERS),1)
+$(error ENABLE_RR=1 requires ENABLE_TIMERS=1)
+endif
+endif
+ifeq ($(UNIQUE_PRIORITIES),1)
+ifneq ($(filter 1,$(ENABLE_PI) $(ENABLE_RR) $(ENABLE_APP_SPAWN) $(ENABLE_DYN_TASK)),)
+$(error UNIQUE_PRIORITIES=1 is incompatible with ENABLE_PI=1, ENABLE_RR=1, ENABLE_APP_SPAWN=1, or ENABLE_DYN_TASK=1)
+endif
+endif
 ENABLE_POSIX        := $(if $(filter posix,$(LIBS)),1,0)
 ENABLE_DEVFS     := $(if $(filter devfs,$(FILESYSTEMS)),1,0)
 MAX_FILES        ?= $(if $(filter 1,$(ENABLE_DEVFS)),16,0)
@@ -92,7 +115,9 @@ ENABLE_PRINTF_WIDTH ?= 1
 # --- Explicit component source lists ---
 BOARD_SRCS := $(BOARD_CORE_SRCS)
 ifneq ($(CPU_ARCH),host)
+ifeq ($(ENABLE_TIMERS),1)
 BOARD_SRCS += $(BOARD_TIMER_SRCS)
+endif
 else
 ifneq ($(filter tty,$(DRIVERS)),)
 BOARD_SRCS += $(BOARD_TTY_SRCS)
@@ -111,6 +136,9 @@ LIB_SRCS    := $(foreach l,$(LIBS),$(LIB_SRCS_$(l)))
 COMP_C_SRCS := $(BOARD_SRCS) $(OS_SRCS) $(DRIVER_SRCS) $(FS_SRCS) $(LIB_SRCS)
 
 KERNEL_C_CORE_SRCS := $(addprefix kernel/,$(KERNEL_CORE_SRCS))
+ifneq ($(ENABLE_EVENT),1)
+KERNEL_C_CORE_SRCS := $(filter-out kernel/src/event.c,$(KERNEL_C_CORE_SRCS))
+endif
 KERNEL_ARCH_C_SRCS := $(addprefix kernel/,$(KERNEL_ARCH_C_SRCS_$(CPU_ARCH)))
 KERNEL_ARCH_S_SRCS := $(addprefix kernel/,$(KERNEL_ARCH_S_SRCS_$(CPU_ARCH)))
 KERNEL_MOD_SRCS    := $(addprefix kernel/,$(foreach m,$(KERNEL_MODULES),$(KERNEL_MOD_SRC_$(m))))

@@ -17,6 +17,10 @@
 extern "C" {
 #endif
 
+#ifndef UNIQUE_PRIORITIES
+#define UNIQUE_PRIORITIES 0
+#endif
+
 /** @brief Application entry function signature (`argc`/`argv` main convention). */
 typedef int (*app_entry_fn_t)(int argc, char **argv);
 
@@ -43,7 +47,7 @@ enum {
 typedef struct {
     const char     *name;       /**< NUL-terminated application name. */
     app_entry_fn_t  entry;      /**< Entry callback (`NULL` only for SERVICE_DEFINE entries). */
-    task_t         *tcb;        /**< Section-placed TCB in `.bss.tcbs.1` (or `NULL`). */
+    task_t         *tcb;        /**< Section-placed TCB in `.bss.tcbs.1` or `.bss.tcbs.pNN` (or `NULL`). */
     uint8_t        *stack;      /**< Aligned stack buffer in `.bss.app_stacks` (or `NULL`). */
     uint32_t        stack_size; /**< Stack buffer capacity in bytes. */
     uint8_t         roles;      /**< Bitmask of `APP_ROLE_*` flags. */
@@ -72,19 +76,186 @@ typedef void (*app_wake_fn_t)(void);
 #define APP_SECTION_ATTR(sec, align_bytes) \
     __attribute__((section(sec), used, aligned(align_bytes)))
 
+#if UNIQUE_PRIORITIES
+#define APP_PRIO_SEC_0   ".bss.tcbs.p00"
+#define APP_PRIO_SEC_1   ".bss.tcbs.p01"
+#define APP_PRIO_SEC_2   ".bss.tcbs.p02"
+#define APP_PRIO_SEC_3   ".bss.tcbs.p03"
+#define APP_PRIO_SEC_4   ".bss.tcbs.p04"
+#define APP_PRIO_SEC_5   ".bss.tcbs.p05"
+#define APP_PRIO_SEC_6   ".bss.tcbs.p06"
+#define APP_PRIO_SEC_7   ".bss.tcbs.p07"
+#define APP_PRIO_SEC_8   ".bss.tcbs.p08"
+#define APP_PRIO_SEC_9   ".bss.tcbs.p09"
+#define APP_PRIO_SEC_10  ".bss.tcbs.p10"
+#define APP_PRIO_SEC_11  ".bss.tcbs.p11"
+#define APP_PRIO_SEC_12  ".bss.tcbs.p12"
+#define APP_PRIO_SEC_13  ".bss.tcbs.p13"
+#define APP_PRIO_SEC_14  ".bss.tcbs.p14"
+#define APP_PRIO_SEC_15  ".bss.tcbs.p15"
+#define APP_PRIO_SEC_16  ".bss.tcbs.p16"
+#define APP_PRIO_SEC_17  ".bss.tcbs.p17"
+#define APP_PRIO_SEC_18  ".bss.tcbs.p18"
+#define APP_PRIO_SEC_19  ".bss.tcbs.p19"
+#define APP_PRIO_SEC_20  ".bss.tcbs.p20"
+#define APP_PRIO_SEC_21  ".bss.tcbs.p21"
+#define APP_PRIO_SEC_22  ".bss.tcbs.p22"
+#define APP_PRIO_SEC_23  ".bss.tcbs.p23"
+#define APP_PRIO_SEC_24  ".bss.tcbs.p24"
+#define APP_PRIO_SEC_25  ".bss.tcbs.p25"
+#define APP_PRIO_SEC_26  ".bss.tcbs.p26"
+#define APP_PRIO_SEC_27  ".bss.tcbs.p27"
+#define APP_PRIO_SEC_28  ".bss.tcbs.p28"
+#define APP_PRIO_SEC_29  ".bss.tcbs.p29"
+#define APP_PRIO_SEC_30  ".bss.tcbs.p30"
+#define APP_PRIO_SEC_31  ".bss.tcbs.p31"
+
+#define APP_PRIO_SEC_0u  APP_PRIO_SEC_0
+#define APP_PRIO_SEC_1u  APP_PRIO_SEC_1
+#define APP_PRIO_SEC_2u  APP_PRIO_SEC_2
+#define APP_PRIO_SEC_3u  APP_PRIO_SEC_3
+#define APP_PRIO_SEC_4u  APP_PRIO_SEC_4
+#define APP_PRIO_SEC_5u  APP_PRIO_SEC_5
+#define APP_PRIO_SEC_6u  APP_PRIO_SEC_6
+#define APP_PRIO_SEC_7u  APP_PRIO_SEC_7
+#define APP_PRIO_SEC_8u  APP_PRIO_SEC_8
+#define APP_PRIO_SEC_9u  APP_PRIO_SEC_9
+#define APP_PRIO_SEC_10u APP_PRIO_SEC_10
+#define APP_PRIO_SEC_11u APP_PRIO_SEC_11
+#define APP_PRIO_SEC_12u APP_PRIO_SEC_12
+#define APP_PRIO_SEC_13u APP_PRIO_SEC_13
+#define APP_PRIO_SEC_14u APP_PRIO_SEC_14
+#define APP_PRIO_SEC_15u APP_PRIO_SEC_15
+#define APP_PRIO_SEC_16u APP_PRIO_SEC_16
+#define APP_PRIO_SEC_17u APP_PRIO_SEC_17
+#define APP_PRIO_SEC_18u APP_PRIO_SEC_18
+#define APP_PRIO_SEC_19u APP_PRIO_SEC_19
+#define APP_PRIO_SEC_20u APP_PRIO_SEC_20
+#define APP_PRIO_SEC_21u APP_PRIO_SEC_21
+#define APP_PRIO_SEC_22u APP_PRIO_SEC_22
+#define APP_PRIO_SEC_23u APP_PRIO_SEC_23
+#define APP_PRIO_SEC_24u APP_PRIO_SEC_24
+#define APP_PRIO_SEC_25u APP_PRIO_SEC_25
+#define APP_PRIO_SEC_26u APP_PRIO_SEC_26
+#define APP_PRIO_SEC_27u APP_PRIO_SEC_27
+#define APP_PRIO_SEC_28u APP_PRIO_SEC_28
+#define APP_PRIO_SEC_29u APP_PRIO_SEC_29
+#define APP_PRIO_SEC_30u APP_PRIO_SEC_30
+#define APP_PRIO_SEC_31u APP_PRIO_SEC_31
+
+#define APP_PRIO_SLOT_0   prio_slot_00
+#define APP_PRIO_SLOT_1   prio_slot_01
+#define APP_PRIO_SLOT_2   prio_slot_02
+#define APP_PRIO_SLOT_3   prio_slot_03
+#define APP_PRIO_SLOT_4   prio_slot_04
+#define APP_PRIO_SLOT_5   prio_slot_05
+#define APP_PRIO_SLOT_6   prio_slot_06
+#define APP_PRIO_SLOT_7   prio_slot_07
+#define APP_PRIO_SLOT_8   prio_slot_08
+#define APP_PRIO_SLOT_9   prio_slot_09
+#define APP_PRIO_SLOT_10  prio_slot_10
+#define APP_PRIO_SLOT_11  prio_slot_11
+#define APP_PRIO_SLOT_12  prio_slot_12
+#define APP_PRIO_SLOT_13  prio_slot_13
+#define APP_PRIO_SLOT_14  prio_slot_14
+#define APP_PRIO_SLOT_15  prio_slot_15
+#define APP_PRIO_SLOT_16  prio_slot_16
+#define APP_PRIO_SLOT_17  prio_slot_17
+#define APP_PRIO_SLOT_18  prio_slot_18
+#define APP_PRIO_SLOT_19  prio_slot_19
+#define APP_PRIO_SLOT_20  prio_slot_20
+#define APP_PRIO_SLOT_21  prio_slot_21
+#define APP_PRIO_SLOT_22  prio_slot_22
+#define APP_PRIO_SLOT_23  prio_slot_23
+#define APP_PRIO_SLOT_24  prio_slot_24
+#define APP_PRIO_SLOT_25  prio_slot_25
+#define APP_PRIO_SLOT_26  prio_slot_26
+#define APP_PRIO_SLOT_27  prio_slot_27
+#define APP_PRIO_SLOT_28  prio_slot_28
+#define APP_PRIO_SLOT_29  prio_slot_29
+#define APP_PRIO_SLOT_30  prio_slot_30
+#define APP_PRIO_SLOT_31  prio_slot_31
+
+#define APP_PRIO_SLOT_0u  APP_PRIO_SLOT_0
+#define APP_PRIO_SLOT_1u  APP_PRIO_SLOT_1
+#define APP_PRIO_SLOT_2u  APP_PRIO_SLOT_2
+#define APP_PRIO_SLOT_3u  APP_PRIO_SLOT_3
+#define APP_PRIO_SLOT_4u  APP_PRIO_SLOT_4
+#define APP_PRIO_SLOT_5u  APP_PRIO_SLOT_5
+#define APP_PRIO_SLOT_6u  APP_PRIO_SLOT_6
+#define APP_PRIO_SLOT_7u  APP_PRIO_SLOT_7
+#define APP_PRIO_SLOT_8u  APP_PRIO_SLOT_8
+#define APP_PRIO_SLOT_9u  APP_PRIO_SLOT_9
+#define APP_PRIO_SLOT_10u APP_PRIO_SLOT_10
+#define APP_PRIO_SLOT_11u APP_PRIO_SLOT_11
+#define APP_PRIO_SLOT_12u APP_PRIO_SLOT_12
+#define APP_PRIO_SLOT_13u APP_PRIO_SLOT_13
+#define APP_PRIO_SLOT_14u APP_PRIO_SLOT_14
+#define APP_PRIO_SLOT_15u APP_PRIO_SLOT_15
+#define APP_PRIO_SLOT_16u APP_PRIO_SLOT_16
+#define APP_PRIO_SLOT_17u APP_PRIO_SLOT_17
+#define APP_PRIO_SLOT_18u APP_PRIO_SLOT_18
+#define APP_PRIO_SLOT_19u APP_PRIO_SLOT_19
+#define APP_PRIO_SLOT_20u APP_PRIO_SLOT_20
+#define APP_PRIO_SLOT_21u APP_PRIO_SLOT_21
+#define APP_PRIO_SLOT_22u APP_PRIO_SLOT_22
+#define APP_PRIO_SLOT_23u APP_PRIO_SLOT_23
+#define APP_PRIO_SLOT_24u APP_PRIO_SLOT_24
+#define APP_PRIO_SLOT_25u APP_PRIO_SLOT_25
+#define APP_PRIO_SLOT_26u APP_PRIO_SLOT_26
+#define APP_PRIO_SLOT_27u APP_PRIO_SLOT_27
+#define APP_PRIO_SLOT_28u APP_PRIO_SLOT_28
+#define APP_PRIO_SLOT_29u APP_PRIO_SLOT_29
+#define APP_PRIO_SLOT_30u APP_PRIO_SLOT_30
+#define APP_PRIO_SLOT_31u APP_PRIO_SLOT_31
+
+/** @brief Maps literal priority `0..31` (or `0u..31u`) to `.bss.tcbs.pNN`. */
+#define APP_PRIO_SEC(p)  APP_CAT(APP_PRIO_SEC_, p)
+/** @brief Maps literal priority `0..31` (or `0u..31u`) to link-unique `prio_slot_NN`. */
+#define APP_PRIO_SLOT(p) APP_CAT(APP_PRIO_SLOT_, p)
+/** @brief Emits a discarded 1-byte external marker rejecting duplicate priorities at link time. */
+#define APP_PRIO_DECL(p)                                   \
+    extern const uint8_t APP_PRIO_SLOT(p);                 \
+    const uint8_t APP_PRIO_SLOT(p)                         \
+        __attribute__((section(".discard.prio"), used)) = 0u;
+#define APP_TCB_SEC(p) APP_PRIO_SEC(p)
+
+#if MAX_PRIORITIES > 2
+#if MAX_PRIORITIES == 32
+#define APP_MAIN_PRIO 16
+#elif MAX_PRIORITIES == 16
+#define APP_MAIN_PRIO 8
+#elif MAX_PRIORITIES == 8
+#define APP_MAIN_PRIO 4
+#elif MAX_PRIORITIES == 4
+#define APP_MAIN_PRIO 2
+#else
+#define APP_MAIN_PRIO 1
+#endif
+#else
+#define APP_MAIN_PRIO 0
+#endif
+#else
+#define APP_PRIO_DECL(p)
+#define APP_TCB_SEC(p) ".bss.tcbs.1"
+#define APP_MAIN_PRIO  ((MAX_PRIORITIES > 2u) ? (MAX_PRIORITIES / 2u) : 0u)
+#endif
+
 /**
- * @brief Defines an executable application entry (`app_<ident>`) with `.bss.tcbs.1` TCB.
+ * @brief Defines an executable application entry (`app_<ident>`) with a section-placed TCB.
  *
  * Uses `&(fn)` without emitting a prototype, rejecting `NULL`, `0`, and non-lvalues
  * at compile time while preserving `static` handlers. Link-time uniqueness is enforced
- * by the external anchor symbol `app_<ident>`.
+ * by the external anchor symbol `app_<ident>`. When `UNIQUE_PRIORITIES == 1`, `prio_val`
+ * must be a decimal literal `0..31` (with optional `u` suffix); the TCB is placed in
+ * `.bss.tcbs.pNN` and duplicate priorities fail link via `prio_slot_NN` in `.discard.prio`.
  *
  * @param ident       Unique C identifier suffix (`app_<ident>`).
  * @param name_str    Non-empty application name string literal.
  * @param fn          Entry function identifier (`int fn(int argc, char **argv)`).
  * @param roles_val   Role bitmask (`APP_ROLE_*`).
  * @param flags_val   Launch flag bitmask (`APP_FLAG_*`).
- * @param prio_val    Task priority (`0 <= prio < MAX_PRIORITIES - 1`).
+ * @param prio_val    Task priority (`0 <= prio < MAX_PRIORITIES - 1`; literal when `UNIQUE_PRIORITIES=1`).
  * @param stack_bytes Stack buffer size in bytes (`>= 512`, aligned).
  */
 #define ENTRY_DEFINE_EX(ident, name_str, fn, roles_val, flags_val, prio_val, stack_bytes) \
@@ -95,8 +266,9 @@ typedef void (*app_wake_fn_t)(void);
                      "Entry stack must be 32-byte aligned when HAS_MPU=1");               \
     OS_STATIC_ASSERT((uint32_t)(prio_val) < (uint32_t)(MAX_PRIORITIES - 1u),              \
                      "Entry priority must be < MAX_PRIORITIES - 1");                      \
+    APP_PRIO_DECL(prio_val)                                                               \
     static task_t _app_tcb_##ident                                                        \
-        APP_SECTION_ATTR(".bss.tcbs.1", OS_ALIGNOF(task_t));                              \
+        APP_SECTION_ATTR(APP_TCB_SEC(prio_val), OS_ALIGNOF(task_t));                      \
     static uint8_t _app_stk_##ident[(stack_bytes)]                                        \
         APP_SECTION_ATTR(".bss.app_stacks", TASK_STACK_ALIGN);                            \
     extern const app_entry_t app_##ident;                                                 \
@@ -126,9 +298,9 @@ typedef void (*app_wake_fn_t)(void);
     APP_DEFINE_EX(name_str, fn, roles_val, APP_FLAG_NONE, prio_val, stack_bytes)
 
 /** @brief Convenience wrapper defining `app_main` with default priority and stack size. */
-#define APP_MAIN(name_str, fn)                                 \
-    APP_DEFINE(name_str, fn, APP_ROLE_ONESHOT | APP_ROLE_APP,  \
-               ((MAX_PRIORITIES > 2u) ? (MAX_PRIORITIES / 2u) : 0u), DEFAULT_STACK_SIZE)
+#define APP_MAIN(name_str, fn)                                \
+    APP_DEFINE(name_str, fn, APP_ROLE_ONESHOT | APP_ROLE_APP, \
+               APP_MAIN_PRIO, DEFAULT_STACK_SIZE)
 
 /**
  * @brief Registers a non-executable service metadata entry (`app_<ident>`).

@@ -17,16 +17,21 @@
 template <size_t Cap> struct spsc_idx_sel_ {
     using type = uint32_t;
 };
-template <size_t Cap> requires (Cap <= 32768u) struct spsc_idx_sel_<Cap> {
+template <size_t Cap> requires (Cap > 128u && Cap <= 32768u) struct spsc_idx_sel_<Cap> {
     using type = uint16_t;
+};
+template <size_t Cap> requires (Cap <= 128u) struct spsc_idx_sel_<Cap> {
+    using type = uint8_t;
 };
 #define SPSC_IDX_TYPE_(cap) typename spsc_idx_sel_<(cap)>::type
 #else
 #define SPSC_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
 #define SPSC_IDX_TYPE_(cap)                                               \
-    __typeof__(_Generic((char(*)[((cap) <= 32768u) ? 1 : 2])0,            \
-                        char(*)[1]: (uint16_t)0,                          \
-                        char(*)[2]: (uint32_t)0))
+    __typeof__(_Generic((char(*)[((cap) <= 128u) ? 1                      \
+                                 : (((cap) <= 32768u) ? 2 : 3)])0,        \
+                        char(*)[1]: (uint8_t)0,                           \
+                        char(*)[2]: (uint16_t)0,                          \
+                        char(*)[3]: (uint32_t)0))
 #endif
 
 #define SPSC_DEFINE(name, elem_type, cap_pow2)                            \
@@ -58,9 +63,11 @@ template <size_t Cap> requires (Cap <= 32768u) struct spsc_idx_sel_<Cap> {
         (uint32_t)__atomic_load_n(&_spsc_q->head, __ATOMIC_ACQUIRE);      \
     uint32_t _spsc_t =                                                    \
         (uint32_t)__atomic_load_n(&_spsc_q->tail, __ATOMIC_ACQUIRE);      \
-    (size_t)((sizeof(_spsc_q->head) == 2u)                                \
-                 ? (uint32_t)(uint16_t)(_spsc_h - _spsc_t)                \
-                 : (uint32_t)(_spsc_h - _spsc_t));                        \
+    (size_t)((sizeof(_spsc_q->head) == 1u)                                \
+                 ? (uint32_t)(uint8_t)(_spsc_h - _spsc_t)                 \
+                 : ((sizeof(_spsc_q->head) == 2u)                         \
+                        ? (uint32_t)(uint16_t)(_spsc_h - _spsc_t)         \
+                        : (uint32_t)(_spsc_h - _spsc_t)));                \
 })
 
 #define spsc_empty(q) ({                                                  \

@@ -5,21 +5,30 @@
 
 #include <board/tty.h>
 #include <kernel/config.h>
+#if ENABLE_DEVFS || TARGET_HOST
 #include <os/device.h>
+#endif
 #include <os/init.h>
 #include <os/io.h>
 
 #if !TARGET_HOST
 static int tty_init(void)
 {
-    UART0_BAUDDIV = UART_CLOCK_HZ / UART_BAUD_RATE;
-    UART0_CTRL    = 1u;
+    board_uart_init();
     return 0;
 }
 
 INIT_DRIVER(tty_init);
 #endif
 
+#if !ENABLE_DEVFS && !TARGET_HOST
+/* Direct-wired console: avoids file_ops_t, tty_read, and indirect dispatch. */
+long io_write(int fd, const void *buf, size_t count)
+{
+    (void)fd;
+    return board_uart_write(buf, count);
+}
+#else
 static long tty_read(void *ctx, void *buf, size_t count)
 {
     (void)ctx;
@@ -38,14 +47,9 @@ static long tty_write(void *ctx, const void *buf, size_t count)
 #if TARGET_HOST
     return host_tty_write(buf, count);
 #else
-    const unsigned char *p = (const unsigned char *)buf;
-    for (size_t i = 0u; i < count; i++) {
-        while (UART0_STATE & 1u) {
-        }
-        UART0_DATA = p[i];
-    }
-    return (long)count;
+    return board_uart_write(buf, count);
 #endif
 }
 
 DEVICE_DEFINE_SIMPLE(tty0, "tty0", tty_read, tty_write);
+#endif

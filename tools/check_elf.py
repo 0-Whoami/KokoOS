@@ -300,12 +300,22 @@ def check_elf(
 
     tcb_size = syms["__stop_tcbs_0"] - syms["__start_tcbs_0"]
     total_tcbs = syms["__stop_tcbs"] - syms["__start_tcbs"]
-    if tcb_size <= 0:
-        raise ElfError("empty .bss.tcbs.0 idle TCB")
-    if total_tcbs % tcb_size != 0:
-        raise ElfError(f"TCB array stride mismatch: total={total_tcbs}, idle={tcb_size}")
-    if total_tcbs > 32 * tcb_size:
-        raise ElfError(f"total tasks ({total_tcbs // tcb_size}) exceed 32-task limit")
+    if tcb_size < 0:
+        raise ElfError(f"invalid .bss.tcbs.0 span: {tcb_size}")
+    if total_tcbs < 0:
+        raise ElfError(f"invalid .bss.tcbs span: {total_tcbs}")
+    if tcb_size == 0:
+        if elf["e_machine"] != EM_ARM:
+            raise ElfError("empty .bss.tcbs.0 idle TCB")
+    else:
+        if total_tcbs % tcb_size != 0:
+            raise ElfError(f"TCB array stride mismatch: total={total_tcbs}, idle={tcb_size}")
+        if total_tcbs > 32 * tcb_size:
+            raise ElfError(f"total tasks ({total_tcbs // tcb_size}) exceed 32-task limit")
+
+    leaked_prio = sorted(name for name in syms if name.startswith("prio_slot_"))
+    if leaked_prio:
+        raise ElfError(f"prio_slot_ symbol(s) leaked past /DISCARD/: {', '.join(leaked_prio)}")
 
     # Budget checks if requested
     flash_bytes = sum(
@@ -361,8 +371,13 @@ def check_elf(
         check_no_fpu(path, data, elf)
 
     fpu_note = ", no-fpu" if (expect_no_fpu and elf["e_machine"] == EM_ARM) else ""
+    tcbs_info = (
+        f"{total_tcbs // tcb_size}x{tcb_size}B"
+        if tcb_size > 0
+        else f"{total_tcbs}B(msp-idle)"
+    )
     print(
-        f"  ELF OK ({path}: tcbs={total_tcbs // tcb_size}x{tcb_size}B, "
+        f"  ELF OK ({path}: tcbs={tcbs_info}, "
         f"alloc_ro_rw={flash_bytes}B, nobits={bss_bytes}B{fpu_note})"
     )
 

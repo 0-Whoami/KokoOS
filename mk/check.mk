@@ -81,7 +81,7 @@ QEMU_TEST_TIMEOUT := $(if $(shell command -v timeout 2>/dev/null),timeout 15,)
 QEMU_TEST_FLAGS   := -M mps2-an386 -cpu cortex-m4 -display none -monitor none -serial stdio -semihosting-config enable=on,target=native
 QEMU_TEST_COMMON  := TARGET=armv7em_qemu TOOLCHAIN=$(TOOLCHAIN) APPS=example EXAMPLE_QEMU_TESTS=1 \
 	KERNEL_MODULES="sync dyn_task join task_errno" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
-QEMU_TEST_CHECK   := for marker in 'B1 PASS' 'B2 PASS' 'B3 PASS' 'B4 PASS' 'M1_COPY200 PASS' 'ALL TESTS PASSED'; do grep -q "\[test_qemu_arm\] $$marker" "$$log" || { printf 'Missing marker: [test_qemu_arm] %s\n' "$$marker" >&2; exit 1; }; done
+QEMU_TEST_CHECK   := for marker in 'B1 PASS' 'B2 PASS' 'B3 PASS' 'B4 PASS' 'M1_COPY200 PASS' 'M2_IDLE_MSP PASS' 'ALL TESTS PASSED'; do grep -q "\[test_qemu_arm\] $$marker" "$$log" || { printf 'Missing marker: [test_qemu_arm] %s\n' "$$marker" >&2; exit 1; }; done
 
 test-qemu:
 	@printf '  TEST-QEMU (BUILD=debug HAS_FPU=0)\n'
