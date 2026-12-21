@@ -29,8 +29,8 @@ static int sdk_consumer_main(int argc, char **argv)
 
     sdk_q_t  q = SPSC_INIT;
     uint32_t v = 0u;
-    spsc_reset(&q);
-    if (spsc_push(&q, 42u) != 0 || spsc_pop(&q, &v) != 0 || v != 42u) {
+    sdk_q_t_reset(&q);
+    if (sdk_q_t_push(&q, 42u) != 0 || sdk_q_t_pop(&q, &v) != 0 || v != 42u) {
         return 1;
     }
 
