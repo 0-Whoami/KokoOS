@@ -65,7 +65,7 @@
     {                                                                     \
         int rc = name##_ring__push(&ch->ring, msg);                       \
         if (rc == EOK) {                                                  \
-            __atomic_signal_fence(__ATOMIC_SEQ_CST);                      \
+            SPSC_WAKE_FENCE();                                            \
             if (!wait1_empty(&ch->rx_wq)) {                               \
                 (void)wait1_wake_one(&ch->rx_wq);                         \
             }                                                             \
@@ -76,7 +76,7 @@
     {                                                                     \
         int rc = name##_ring__pop(&ch->ring, out);                        \
         if (rc == EOK) {                                                  \
-            __atomic_signal_fence(__ATOMIC_SEQ_CST);                      \
+            SPSC_WAKE_FENCE();                                            \
             if (!wait1_empty(&ch->tx_wq)) {                               \
                 (void)wait1_wake_one(&ch->tx_wq);                         \
             }                                                             \
@@ -90,7 +90,7 @@
     SPSC_MAYBE_UNUSED static inline void name##_end_send(name *ch)        \
     {                                                                     \
         name##_ring__write_commit(&ch->ring);                             \
-        __atomic_signal_fence(__ATOMIC_SEQ_CST);                          \
+        SPSC_WAKE_FENCE();                                                \
         if (!wait1_empty(&ch->rx_wq)) {                                   \
             (void)wait1_wake_one(&ch->rx_wq);                             \
         }                                                                 \
@@ -102,7 +102,7 @@
     SPSC_MAYBE_UNUSED static inline void name##_end_recv(name *ch)        \
     {                                                                     \
         name##_ring__read_commit(&ch->ring);                              \
-        __atomic_signal_fence(__ATOMIC_SEQ_CST);                          \
+        SPSC_WAKE_FENCE();                                                \
         if (!wait1_empty(&ch->tx_wq)) {                                   \
             (void)wait1_wake_one(&ch->tx_wq);                             \
         }                                                                 \

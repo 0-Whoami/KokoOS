@@ -6,11 +6,41 @@
 #ifndef OS_SPSC_H
 #define OS_SPSC_H
 
+#include <kernel/config.h>
 #include <kernel/status.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+
+#ifndef ARCH_SMP
+/** @brief Selects SMP hardware barriers (`1`) vs uniprocessor compiler fences (`0`). */
+#define ARCH_SMP 0
+#endif
+
+#if ARCH_SMP
+/** @brief Loads `*ptr` into `dst` with acquire ordering (SMP hardware barrier). */
+#define SPSC_LOAD_ACQ(dst, ptr)  ((dst) = __atomic_load_n((ptr), __ATOMIC_ACQUIRE))
+/** @brief Stores `val` to `*ptr` with release ordering (SMP hardware barrier). */
+#define SPSC_STORE_REL(ptr, val) __atomic_store_n((ptr), (val), __ATOMIC_RELEASE)
+/** @brief Full barrier synchronizing ring updates with waiter checks on SMP. */
+#define SPSC_WAKE_FENCE()        __atomic_thread_fence(__ATOMIC_SEQ_CST)
+#else
+/** @brief Loads `*ptr` into `dst` relaxed followed by a UP compiler barrier (zero `dmb`). */
+#define SPSC_LOAD_ACQ(dst, ptr)                                           \
+    do {                                                                  \
+        (dst) = __atomic_load_n((ptr), __ATOMIC_RELAXED);                 \
+        __atomic_signal_fence(__ATOMIC_SEQ_CST);                          \
+    } while (0)
+/** @brief UP compiler barrier followed by a relaxed store to `*ptr` (zero `dmb`). */
+#define SPSC_STORE_REL(ptr, val)                                          \
+    do {                                                                  \
+        __atomic_signal_fence(__ATOMIC_SEQ_CST);                          \
+        __atomic_store_n((ptr), (val), __ATOMIC_RELAXED);                 \
+    } while (0)
+/** @brief UP compiler barrier synchronizing ring updates with waiter checks (zero `dmb`). */
+#define SPSC_WAKE_FENCE()        __atomic_signal_fence(__ATOMIC_SEQ_CST)
+#endif
 
 #ifdef __cplusplus
 /** @brief Compile-time static assertion portable between C and C++. */
@@ -96,14 +126,17 @@ extern "C" {
     }                                                                     \
     SPSC_MAYBE_UNUSED static inline size_t name##_count(const name *q)    \
     {                                                                     \
-        name##_idx_t h = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);     \
-        name##_idx_t t = __atomic_load_n(&q->tail, __ATOMIC_ACQUIRE);     \
+        name##_idx_t h, t;                                                \
+        SPSC_LOAD_ACQ(h, &q->head);                                       \
+        SPSC_LOAD_ACQ(t, &q->tail);                                       \
         return (size_t)(name##_idx_t)(h - t);                             \
     }                                                                     \
     SPSC_MAYBE_UNUSED static inline bool name##_empty(const name *q)      \
     {                                                                     \
-        return __atomic_load_n(&q->head, __ATOMIC_ACQUIRE) ==             \
-               __atomic_load_n(&q->tail, __ATOMIC_ACQUIRE);               \
+        name##_idx_t h, t;                                                \
+        SPSC_LOAD_ACQ(h, &q->head);                                       \
+        SPSC_LOAD_ACQ(t, &q->tail);                                       \
+        return h == t;                                                    \
     }                                                                     \
     SPSC_MAYBE_UNUSED static inline bool name##_full(const name *q)       \
     {                                                                     \
@@ -112,33 +145,34 @@ extern "C" {
     SPSC_MAYBE_UNUSED static inline int name##_push(name *q, elem_type val) \
     {                                                                     \
         name##_idx_t h = __atomic_load_n(&q->head, __ATOMIC_RELAXED);     \
-        name##_idx_t t = __atomic_load_n(&q->tail, __ATOMIC_ACQUIRE);     \
+        name##_idx_t t;                                                   \
+        SPSC_LOAD_ACQ(t, &q->tail);                                       \
         if ((size_t)(name##_idx_t)(h - t) >= (size_t)(cap_pow2)) {        \
             return -EAGAIN;                                               \
         }                                                                 \
         q->buf[(size_t)h & ((size_t)(cap_pow2) - 1u)] = val;              \
-        __atomic_store_n(&q->head, (name##_idx_t)(h + 1u),                \
-                         __ATOMIC_RELEASE);                               \
+        SPSC_STORE_REL(&q->head, (name##_idx_t)(h + 1u));                 \
         return 0;                                                         \
     }                                                                     \
     SPSC_MAYBE_UNUSED static inline int name##_pop(name *q, elem_type *out) \
     {                                                                     \
         name##_idx_t t = __atomic_load_n(&q->tail, __ATOMIC_RELAXED);     \
-        name##_idx_t h = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);     \
+        name##_idx_t h;                                                   \
+        SPSC_LOAD_ACQ(h, &q->head);                                       \
         if (h == t) {                                                     \
             return -EAGAIN;                                               \
         }                                                                 \
         if (out != NULL) {                                                \
             *out = q->buf[(size_t)t & ((size_t)(cap_pow2) - 1u)];         \
         }                                                                 \
-        __atomic_store_n(&q->tail, (name##_idx_t)(t + 1u),                \
-                         __ATOMIC_RELEASE);                               \
+        SPSC_STORE_REL(&q->tail, (name##_idx_t)(t + 1u));                 \
         return 0;                                                         \
     }                                                                     \
     SPSC_MAYBE_UNUSED static inline elem_type *name##_write_slot(name *q) \
     {                                                                     \
         name##_idx_t h = __atomic_load_n(&q->head, __ATOMIC_RELAXED);     \
-        name##_idx_t t = __atomic_load_n(&q->tail, __ATOMIC_ACQUIRE);     \
+        name##_idx_t t;                                                   \
+        SPSC_LOAD_ACQ(t, &q->tail);                                       \
         if ((size_t)(name##_idx_t)(h - t) >= (size_t)(cap_pow2)) {        \
             return NULL;                                                  \
         }                                                                 \
@@ -147,13 +181,13 @@ extern "C" {
     SPSC_MAYBE_UNUSED static inline void name##_write_commit(name *q)     \
     {                                                                     \
         name##_idx_t h = __atomic_load_n(&q->head, __ATOMIC_RELAXED);     \
-        __atomic_store_n(&q->head, (name##_idx_t)(h + 1u),                \
-                         __ATOMIC_RELEASE);                               \
+        SPSC_STORE_REL(&q->head, (name##_idx_t)(h + 1u));                 \
     }                                                                     \
     SPSC_MAYBE_UNUSED static inline elem_type *name##_read_slot(name *q)  \
     {                                                                     \
         name##_idx_t t = __atomic_load_n(&q->tail, __ATOMIC_RELAXED);     \
-        name##_idx_t h = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);     \
+        name##_idx_t h;                                                   \
+        SPSC_LOAD_ACQ(h, &q->head);                                       \
         if (h == t) {                                                     \
             return NULL;                                                  \
         }                                                                 \
@@ -162,8 +196,7 @@ extern "C" {
     SPSC_MAYBE_UNUSED static inline void name##_read_commit(name *q)      \
     {                                                                     \
         name##_idx_t t = __atomic_load_n(&q->tail, __ATOMIC_RELAXED);     \
-        __atomic_store_n(&q->tail, (name##_idx_t)(t + 1u),                \
-                         __ATOMIC_RELEASE);                               \
+        SPSC_STORE_REL(&q->tail, (name##_idx_t)(t + 1u));                 \
     }                                                                     \
     SPSC_STATIC_ASSERT(sizeof(name) >= sizeof(name##_idx_t) * 2u,         \
                        "SPSC struct invariant")
@@ -220,8 +253,9 @@ static inline int spsc_ring_init(spsc_ring_t *r, void *buf, size_t cap_pow2)
 /** @brief Returns bytes currently available to read from `r`. */
 static inline size_t spsc_ring_avail(const spsc_ring_t *r)
 {
-    uint32_t h = __atomic_load_n(&r->head, __ATOMIC_ACQUIRE);
-    uint32_t t = __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE);
+    uint32_t h, t;
+    SPSC_LOAD_ACQ(h, &r->head);
+    SPSC_LOAD_ACQ(t, &r->tail);
     return (size_t)(h - t);
 }
 
@@ -241,8 +275,9 @@ static inline size_t spsc_ring_free(const spsc_ring_t *r)
  */
 static inline size_t spsc_ring_write(spsc_ring_t *r, const void *data, size_t len)
 {
-    uint32_t h     = __atomic_load_n(&r->head, __ATOMIC_RELAXED);
-    uint32_t t     = __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE);
+    uint32_t h = __atomic_load_n(&r->head, __ATOMIC_RELAXED);
+    uint32_t t;
+    SPSC_LOAD_ACQ(t, &r->tail);
     size_t   cap   = (size_t)r->mask + 1u;
     size_t   space = cap - (size_t)(h - t);
     size_t   n     = (len < space) ? len : space;
@@ -260,7 +295,7 @@ static inline size_t spsc_ring_write(spsc_ring_t *r, const void *data, size_t le
     if (rem > 0u && rem <= idx) {
         memcpy(r->buf, src + first, rem);
     }
-    __atomic_store_n(&r->head, (uint32_t)(h + (uint32_t)n), __ATOMIC_RELEASE);
+    SPSC_STORE_REL(&r->head, (uint32_t)(h + (uint32_t)n));
     return n;
 }
 
@@ -274,8 +309,9 @@ static inline size_t spsc_ring_write(spsc_ring_t *r, const void *data, size_t le
  */
 static inline size_t spsc_ring_read(spsc_ring_t *r, void *out, size_t len)
 {
-    uint32_t t     = __atomic_load_n(&r->tail, __ATOMIC_RELAXED);
-    uint32_t h     = __atomic_load_n(&r->head, __ATOMIC_ACQUIRE);
+    uint32_t t = __atomic_load_n(&r->tail, __ATOMIC_RELAXED);
+    uint32_t h;
+    SPSC_LOAD_ACQ(h, &r->head);
     size_t   avail = (size_t)(h - t);
     size_t   n     = (len < avail) ? len : avail;
     if (n == 0u) {
@@ -293,7 +329,7 @@ static inline size_t spsc_ring_read(spsc_ring_t *r, void *out, size_t len)
     if (rem > 0u && rem <= idx) {
         memcpy(dst + first, r->buf, rem);
     }
-    __atomic_store_n(&r->tail, (uint32_t)(t + (uint32_t)n), __ATOMIC_RELEASE);
+    SPSC_STORE_REL(&r->tail, (uint32_t)(t + (uint32_t)n));
     return n;
 }
 
