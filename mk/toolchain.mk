@@ -1,4 +1,4 @@
-# Shared cross-toolchain configuration for KokoOS (GCC and Clang/LLVM).
+# Shared cross-toolchain configuration (GCC and Clang/LLVM).
 
 TOOLCHAIN  ?= gcc
 BUILD      ?= debug
@@ -40,7 +40,9 @@ CXXSTD ?= -std=c++20
 COMMON_WARN_FLAGS := -Wall -Wextra -Werror -Werror=nonnull -Wshadow
 C_WARN_FLAGS      := $(COMMON_WARN_FLAGS) -Wmissing-prototypes -Wstrict-prototypes
 COMMON_OPT_FLAGS  := -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-math-errno -fno-ident
-PREFIX_MAP_FLAGS  := -ffile-prefix-map=$(CURDIR)=.
+# Recursive so CFG_INC_DIR reflects the finalized SDK cache directory before compilation.
+PREFIX_MAP_FLAGS   = -ffile-prefix-map=$(CURDIR)=. -ffile-prefix-map=$(CURDIR)/$(CFG_INC_DIR)=config_include -ffile-prefix-map=$(CFG_INC_DIR)=config_include
+AS_PREFIX_MAP      = -Wa,--debug-prefix-map=$(CURDIR)=.
 ifeq ($(ENABLE_LTO),1)
 ifeq ($(TOOLCHAIN),gcc)
 LTO_AUTO_OK       := $(if $(strip $(DO_CONFIG_SYNC)),$(shell printf 'int f(void){return 0;}\n' | $(CC) -flto=auto -c -x c - -o /dev/null 2>/dev/null && echo 1),)
@@ -69,22 +71,22 @@ ifeq ($(CPU_ARCH),host)
 OPT_LEVEL  ?= -O2
 CFLAGS     ?= $(CSTD) $(OPT_LEVEL) -g $(C_WARN_FLAGS) $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(STACK_USAGE_FLAG) $(LTO_FLAGS)
 CXXFLAGS   ?= $(CXXSTD) $(OPT_LEVEL) -g $(COMMON_WARN_FLAGS) -fno-exceptions -fno-rtti -fno-threadsafe-statics $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
-ASFLAGS    ?= -x assembler-with-cpp -g
-LDFLAGS    ?= -Wl,--gc-sections -Wl,--sort-section=alignment -Wl,-O1 $(LLD_ICF_FLAG) $(LTO_FLAGS)
+ASFLAGS    ?= -x assembler-with-cpp -g $(AS_PREFIX_MAP)
+LDFLAGS    ?= -Wl,--gc-sections -Wl,--sort-section=alignment -Wl,-O1 $(LLD_ICF_FLAG) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
 HAL_CFLAGS ?= $(CSTD) $(OPT_LEVEL) -g $(C_WARN_FLAGS) -D_GNU_SOURCE $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(STACK_USAGE_FLAG) $(LTO_FLAGS)
 else
 OPT_LEVEL  ?= -Os
 CFLAGS     ?= $(CSTD) $(ARCH_CPU_FLAGS) $(OPT_LEVEL) -g -ffreestanding $(C_WARN_FLAGS) $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(STACK_USAGE_FLAG) $(LTO_FLAGS)
 CXXFLAGS   ?= $(CXXSTD) $(ARCH_CPU_FLAGS) $(OPT_LEVEL) -g -ffreestanding $(COMMON_WARN_FLAGS) -fno-exceptions -fno-rtti -fno-threadsafe-statics $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
-ASFLAGS    ?= -x assembler-with-cpp $(ARCH_CPU_FLAGS) -g
-LDFLAGS    ?= $(ARCH_CPU_FLAGS) -nostdlib -Wl,--gc-sections -Wl,--sort-section=alignment -Wl,-O1 $(LLD_ICF_FLAG) $(LTO_FLAGS)
+ASFLAGS    ?= -x assembler-with-cpp $(ARCH_CPU_FLAGS) -g $(AS_PREFIX_MAP)
+LDFLAGS    ?= $(ARCH_CPU_FLAGS) -nostdlib -Wl,--gc-sections -Wl,--sort-section=alignment -Wl,-O1 $(LLD_ICF_FLAG) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
 LDLIBS     ?= -lgcc
 HAL_CFLAGS ?= $(CFLAGS)
 endif
 
 ifneq ($(strip $(DO_CONFIG_SYNC)),)
 CC_VERSION  := $(shell $(CC) -dumpfullversion -dumpversion)
-CXX_VERSION := $(if $(strip $(APPS)$(filter sdk check-sdk check-reproducible,$(MAKECMDGOALS))),$(shell $(CXX) -dumpfullversion -dumpversion),)
+CXX_VERSION := $(if $(strip $(APPS)$(APP_DIR)$(filter sdk check-sdk check-reproducible,$(MAKECMDGOALS))),$(shell $(CXX) -dumpfullversion -dumpversion),)
 else
 CC_VERSION  :=
 CXX_VERSION :=

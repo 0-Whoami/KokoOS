@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify KokoOS ELF structural invariants using Python stdlib only."""
+"""Verify OS ELF structural invariants using Python stdlib only."""
 
 from __future__ import annotations
 
@@ -321,7 +321,7 @@ def check_elf(
     flash_bytes = sum(
         s["size"]
         for s in elf["sections"]
-        if (s["flags"] & SHF_ALLOC) and s["type"] != SHT_NOBITS and s["name"].startswith((".text", ".rodata", ".data", ".kokoos_ro"))
+        if (s["flags"] & SHF_ALLOC) and s["type"] != SHT_NOBITS and s["name"].startswith((".text", ".rodata", ".data", ".os_ro"))
     )
     bss_bytes = sum(
         s["size"]

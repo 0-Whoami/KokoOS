@@ -2,6 +2,7 @@ TARGET          ?= host
 BUILD           ?= debug
 TOOLCHAIN       ?= gcc
 APPS            ?=
+APP_DIR         ?=
 KERNEL_MODULES  ?=
 OS_SERVICES     ?=
 DRIVERS         ?=
@@ -18,11 +19,14 @@ RM_RF        = rm -rf $(1)
 CMP_UPDATE   = cmp -s $(1) $(2) || mv $(1) $(2); rm -f $(1)
 RUN_CMD      = ./$(1)
 
-BUILD_DIR   := build/$(TARGET)/$(TOOLCHAIN)/$(BUILD)
-CFG_INC_DIR := $(BUILD_DIR)/config_include
-OBJ_DIR     := $(BUILD_DIR)/obj
-KERNEL_DIR  := $(BUILD_DIR)/kernel
-KERNEL_LIB  := $(KERNEL_DIR)/libkernel.a
+BUILD_DIR    := build/$(TARGET)/$(TOOLCHAIN)/$(BUILD)
+OS_BUILD_DIR := $(BUILD_DIR)
+CFG_INC_DIR  := $(OS_BUILD_DIR)/config_include
+OBJ_DIR      := $(OS_BUILD_DIR)/obj
+KERNEL_DIR   := $(OS_BUILD_DIR)/kernel
+KERNEL_LIB   := $(KERNEL_DIR)/libkernel.a
+OUT_DIR      ?= $(BUILD_DIR)
+APP_OUT_BASE := $(OUT_DIR)
 
 .DEFAULT_GOAL := all
 .PHONY: all firmware components-build apps-build components-list apps-list apps-fetch \

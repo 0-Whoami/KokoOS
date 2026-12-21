@@ -18,6 +18,7 @@ BOARD_TIMER_SRCS := boards/armv7em_qemu/src/timer.c
 BOARD_INC_DIR    := boards/armv7em_qemu/include
 
 TARGET_ARMV7EM     := 1
+BOARD_HW           := uart timer
 COUNTER_HZ         ?= 25000000ULL
 COUNTER_BITS       ?= 32
 MAX_TASKS          ?= 16

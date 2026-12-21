@@ -13,7 +13,7 @@ check-config: $(CFG_INC_DIR)/config.h
 
 check-apps:
 	@for a in $(APPS); do \
-		[ -f "apps/$$a/Makefile" ] || { printf "Missing apps/%s/Makefile\n" "$$a" >&2; exit 1; }; \
+		[ -f "apps/$$a/app.mk" ] || [ -f "apps/$$a/Makefile" ] || { printf "Missing apps/%s/app.mk or Makefile\n" "$$a" >&2; exit 1; }; \
 	done
 	@printf '  APPS OK (%s)\n' '$(if $(strip $(APPS)),$(APPS),(none))'
 
@@ -63,7 +63,8 @@ test:
 	@$(CC) $(CFLAGS) -Ilib/libc/include -Ikernel/include -Ios/include -I$(CFG_INC_DIR) -c lib/libc/src/stdio.c -o $(BUILD_DIR)/test_stdio.o
 	@$(CC) $(CFLAGS) $(LIBC_STR_CFLAGS) -Ilib/libc/include -Ikernel/include -Ios/include -I$(CFG_INC_DIR) -c lib/libc/src/string.c -o $(BUILD_DIR)/test_string.o
 	@$(CC) $(CFLAGS) lib/libc/tests/test_printf.c $(BUILD_DIR)/test_stdio.o $(BUILD_DIR)/test_string.o -o $(BUILD_DIR)/test_printf && ./$(BUILD_DIR)/test_printf
-	@+$(MAKE) --no-print-directory sdk TARGET=host BUILD=$(BUILD) TOOLCHAIN=$(TOOLCHAIN) \
+	@+$(MAKE) --no-print-directory build/host/$(TOOLCHAIN)/$(BUILD)/libos.a build/host/$(TOOLCHAIN)/$(BUILD)/kernel/libkernel.a \
+		TARGET=host BUILD=$(BUILD) TOOLCHAIN=$(TOOLCHAIN) \
 		KERNEL_MODULES="sync dyn_task join task_errno" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc posix"
 	@$(CC) $(CFLAGS) -c tests/posix_interpose_glibc.c -o $(BUILD_DIR)/posix_interpose_glibc.o
 	@$(CC) $(CFLAGS) -Ibuild/host/$(TOOLCHAIN)/$(BUILD)/config_include -Ikernel/include -Ios/include -isystem lib/posix/include \

@@ -1,35 +1,27 @@
-# Standalone SDK consumer Makefile (must have zero dependency on KokoOS OS source tree).
+# Standalone Source SDK consumer Makefile (zero dependency on OS repo checkout).
 
-SDK_ROOT ?=
-ifeq ($(strip $(SDK_ROOT)),)
-$(error SDK_ROOT must point to an unpacked KokoOS SDK directory)
+SDK_DIR ?= $(HOME)/.cache/os-sdk
+ifeq ($(strip $(SDK_DIR)),)
+$(error SDK_DIR must point to an exported Source SDK directory)
+endif
+ifeq ($(wildcard $(SDK_DIR)/os-sdk.mk),)
+$(error Missing $(SDK_DIR)/os-sdk.mk; run 'make sdk SDK_DIR=$(SDK_DIR)')
 endif
 
-include $(SDK_ROOT)/kokoos-sdk.mk
-
 OUT_DIR ?= build
-APP_BIN := $(OUT_DIR)/sdk_consumer$(SDK_EXE_EXT)
-C_OBJ := $(OUT_DIR)/main.o
-CPP_OBJ := $(OUT_DIR)/sdk_cpp.o
 
 .PHONY: all run clean
 
-all: $(APP_BIN)
+all:
+	@$(MAKE) --no-print-directory -f $(SDK_DIR)/os-sdk.mk \
+		APP_DIR="$(CURDIR)" OUT_DIR="$(abspath $(OUT_DIR))" \
+		$(if $(TARGET),TARGET="$(TARGET)",) \
+		$(if $(BUILD),BUILD="$(BUILD)",) \
+		$(if $(TOOLCHAIN),TOOLCHAIN="$(TOOLCHAIN)",) \
+		all
 
-$(C_OBJ): main.c
-	@mkdir -p $(dir $@)
-	@$(SDK_CC) $(SDK_CFLAGS) $(SDK_CPPFLAGS) -c $< -o $@
-
-$(CPP_OBJ): main.cpp
-	@mkdir -p $(dir $@)
-	@$(SDK_CXX) $(SDK_CXXFLAGS) $(SDK_CPPFLAGS) -c $< -o $@
-
-$(APP_BIN): $(C_OBJ) $(CPP_OBJ)
-	@mkdir -p $(dir $@)
-	@$(SDK_CC) $(SDK_LDFLAGS) $(if $(SDK_LDSCRIPT),-T$(SDK_LDSCRIPT),) $^ $(SDK_LIBS) -o $@
-
-run: $(APP_BIN)
-	@$(APP_BIN)
+run: all
+	@$(OUT_DIR)/os
 
 clean:
 	@rm -rf $(OUT_DIR)
