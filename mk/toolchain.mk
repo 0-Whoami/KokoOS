@@ -42,7 +42,7 @@ C_WARN_FLAGS      := $(COMMON_WARN_FLAGS) -Wmissing-prototypes -Wstrict-prototyp
 COMMON_OPT_FLAGS  := -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-math-errno -fno-ident
 # Recursive so CFG_INC_DIR reflects the finalized SDK cache directory before compilation.
 PREFIX_MAP_FLAGS   = -ffile-prefix-map=$(CURDIR)=. -ffile-prefix-map=$(CURDIR)/$(CFG_INC_DIR)=config_include -ffile-prefix-map=$(CFG_INC_DIR)=config_include
-AS_PREFIX_MAP      = -Wa,--debug-prefix-map=$(CURDIR)=.
+AS_PREFIX_MAP      = $(if $(filter clang,$(TOOLCHAIN)),-fdebug-prefix-map=$(CURDIR)=.,-Wa,--debug-prefix-map=$(CURDIR)=.)
 ifeq ($(ENABLE_LTO),1)
 ifeq ($(TOOLCHAIN),gcc)
 LTO_AUTO_OK       := $(if $(strip $(DO_CONFIG_SYNC)),$(shell printf 'int f(void){return 0;}\n' | $(CC) -flto=auto -c -x c - -o /dev/null 2>/dev/null && echo 1),)
@@ -55,7 +55,7 @@ LTO_FLAGS         :=
 endif
 ifeq ($(TOOLCHAIN),clang)
 ifneq ($(findstring ld.lld,$(LD)),)
-LLD_ICF_FLAG      := -Wl,--icf=all
+LLD_ICF_FLAG      := -fuse-ld=lld -Wl,--icf=all
 endif
 endif
 
@@ -80,7 +80,11 @@ CFLAGS     ?= $(CSTD) $(ARCH_CPU_FLAGS) $(OPT_LEVEL) -g -ffreestanding $(C_WARN_
 CXXFLAGS   ?= $(CXXSTD) $(ARCH_CPU_FLAGS) $(OPT_LEVEL) -g -ffreestanding $(COMMON_WARN_FLAGS) -fno-exceptions -fno-rtti -fno-threadsafe-statics $(COMMON_OPT_FLAGS) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
 ASFLAGS    ?= -x assembler-with-cpp $(ARCH_CPU_FLAGS) -g $(AS_PREFIX_MAP)
 LDFLAGS    ?= $(ARCH_CPU_FLAGS) -nostdlib -Wl,--gc-sections -Wl,--sort-section=alignment -Wl,-O1 $(LLD_ICF_FLAG) $(PREFIX_MAP_FLAGS) $(LTO_FLAGS)
+ifeq ($(TOOLCHAIN),clang)
+LDLIBS     ?= $(if $(strip $(DO_CONFIG_SYNC)),$(shell $(CROSS_COMPILE)gcc $(ARCH_CPU_FLAGS) -print-libgcc-file-name 2>/dev/null),)
+else
 LDLIBS     ?= -lgcc
+endif
 HAL_CFLAGS ?= $(CFLAGS)
 endif
 

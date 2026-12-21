@@ -265,4 +265,110 @@ int   strncmp(const char *a, const char *b, size_t n) __attribute__((alias("os_s
  * @return Pointer to first match in @p s, or `NULL` if not found.
  */
 char *strchr(const char *s, int c) __attribute__((alias("os_strchr")));
+
+#if defined(__arm__)
+void __aeabi_memcpy(void *dst, const void *src, size_t n);
+void __aeabi_memcpy4(void *dst, const void *src, size_t n);
+void __aeabi_memcpy8(void *dst, const void *src, size_t n);
+void __aeabi_memmove(void *dst, const void *src, size_t n);
+void __aeabi_memmove4(void *dst, const void *src, size_t n);
+void __aeabi_memmove8(void *dst, const void *src, size_t n);
+void __aeabi_memset(void *dst, size_t n, int c);
+void __aeabi_memset4(void *dst, size_t n, int c);
+void __aeabi_memset8(void *dst, size_t n, int c);
+void __aeabi_memclr(void *dst, size_t n);
+void __aeabi_memclr4(void *dst, size_t n);
+void __aeabi_memclr8(void *dst, size_t n);
+
+/**
+ * @brief ARM EABI helper copying @p n bytes from @p src to @p dst.
+ * @param dst Destination memory buffer.
+ * @param src Source memory buffer.
+ * @param n   Number of bytes to copy.
+ */
+void __aeabi_memcpy(void *dst, const void *src, size_t n)
+{
+    (void)os_memcpy(dst, src, n);
+}
+
+/** @brief ARM EABI 4-byte-aligned memcpy helper. */
+void __aeabi_memcpy4(void *dst, const void *src, size_t n)
+{
+    (void)os_memcpy(dst, src, n);
+}
+
+/** @brief ARM EABI 8-byte-aligned memcpy helper. */
+void __aeabi_memcpy8(void *dst, const void *src, size_t n)
+{
+    (void)os_memcpy(dst, src, n);
+}
+
+/**
+ * @brief ARM EABI helper moving @p n bytes with overlap safety.
+ * @param dst Destination memory buffer.
+ * @param src Source memory buffer.
+ * @param n   Number of bytes to move.
+ */
+void __aeabi_memmove(void *dst, const void *src, size_t n)
+{
+    (void)os_memmove(dst, src, n);
+}
+
+/** @brief ARM EABI 4-byte-aligned memmove helper. */
+void __aeabi_memmove4(void *dst, const void *src, size_t n)
+{
+    (void)os_memmove(dst, src, n);
+}
+
+/** @brief ARM EABI 8-byte-aligned memmove helper. */
+void __aeabi_memmove8(void *dst, const void *src, size_t n)
+{
+    (void)os_memmove(dst, src, n);
+}
+
+/**
+ * @brief ARM EABI helper filling @p n bytes at @p dst with `(unsigned char)c`.
+ * @param dst Destination memory buffer.
+ * @param n   Number of bytes to set (note: swapped vs `memset`).
+ * @param c   Fill byte value.
+ */
+void __aeabi_memset(void *dst, size_t n, int c)
+{
+    (void)os_memset(dst, c, n);
+}
+
+/** @brief ARM EABI 4-byte-aligned memset helper. */
+void __aeabi_memset4(void *dst, size_t n, int c)
+{
+    (void)os_memset(dst, c, n);
+}
+
+/** @brief ARM EABI 8-byte-aligned memset helper. */
+void __aeabi_memset8(void *dst, size_t n, int c)
+{
+    (void)os_memset(dst, c, n);
+}
+
+/**
+ * @brief ARM EABI helper zero-filling @p n bytes at @p dst.
+ * @param dst Destination memory buffer.
+ * @param n   Number of bytes to clear.
+ */
+void __aeabi_memclr(void *dst, size_t n)
+{
+    (void)os_memset(dst, 0, n);
+}
+
+/** @brief ARM EABI 4-byte-aligned memclr helper. */
+void __aeabi_memclr4(void *dst, size_t n)
+{
+    (void)os_memset(dst, 0, n);
+}
+
+/** @brief ARM EABI 8-byte-aligned memclr helper. */
+void __aeabi_memclr8(void *dst, size_t n)
+{
+    (void)os_memset(dst, 0, n);
+}
+#endif
 #endif

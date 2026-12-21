@@ -11,7 +11,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <string.h>
 
 #ifndef ARCH_SMP
 /** @brief Selects SMP hardware barriers (`1`) vs uniprocessor compiler fences (`0`). */
@@ -290,10 +289,10 @@ static inline size_t spsc_ring_write(spsc_ring_t *r, const void *data, size_t le
         first = n;
     }
     const uint8_t *src = (const uint8_t *)data;
-    memcpy(r->buf + idx, src, first);
+    __builtin_memcpy(r->buf + idx, src, first);
     size_t rem = n - first;
     if (rem > 0u && rem <= idx) {
-        memcpy(r->buf, src + first, rem);
+        __builtin_memcpy(r->buf, src + first, rem);
     }
     SPSC_STORE_REL(&r->head, (uint32_t)(h + (uint32_t)n));
     return n;
@@ -324,10 +323,10 @@ static inline size_t spsc_ring_read(spsc_ring_t *r, void *out, size_t len)
         first = n;
     }
     uint8_t *dst = (uint8_t *)out;
-    memcpy(dst, r->buf + idx, first);
+    __builtin_memcpy(dst, r->buf + idx, first);
     size_t rem = n - first;
     if (rem > 0u && rem <= idx) {
-        memcpy(dst + first, r->buf, rem);
+        __builtin_memcpy(dst + first, r->buf, rem);
     }
     SPSC_STORE_REL(&r->tail, (uint32_t)(t + (uint32_t)n));
     return n;

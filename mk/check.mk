@@ -118,4 +118,8 @@ qemu-debug: firmware
 endif
 
 size: firmware
+ifeq ($(TOOLCHAIN)$(ENABLE_LTO)$(findstring llvm-size,$(SIZE)),clang1)
+	@$(SIZE) $(OUT_BIN)
+else
 	@$(SIZE) $(COMP_OBJS) $(KERNEL_LIB) $(APP_OBJECTS) $(OUT_BIN)
+endif

@@ -134,7 +134,7 @@ $$(_AX_OBJS_$(1)): $$(_AO_$(1))/%.cpp.o: $$(_AD_$(1))/%.cpp $(CFG_INC_DIR)/confi
 $$(_AS_OBJS_$(1)): $$(_AO_$(1))/%.S.o: $$(_AD_$(1))/%.S $(CFG_INC_DIR)/config.h $(OS_BUILD_DIR)/.build.sig $$(_AO_$(1))/.app-flags $$(_AO_$(1))/.src-link
 	@$(call MKDIR_P,$$(dir $$@))
 	@echo "  AS  $(1)/$$*.S"
-	@$(AS) $(ASFLAGS) -Wa,--debug-prefix-map=$$(_A_LINK_$(1))=. -MMD -MP -MF $$(@:.o=.d).tmp $$(_A_INC_$(1)) -c $$(_A_LINK_$(1))/$$*.S -o $$@ && sed 's|$$(_A_LINK_$(1))/|$$(_AD_$(1))/|g' $$(@:.o=.d).tmp > $$(@:.o=.d) && rm -f $$(@:.o=.d).tmp
+	@$(AS) $(ASFLAGS) $(if $(filter clang,$(TOOLCHAIN)),-fdebug-prefix-map=,-Wa,--debug-prefix-map=)$$(_A_LINK_$(1))=. -MMD -MP -MF $$(@:.o=.d).tmp $$(_A_INC_$(1)) -c $$(_A_LINK_$(1))/$$*.S -o $$@ && sed 's|$$(_A_LINK_$(1))/|$$(_AD_$(1))/|g' $$(@:.o=.d).tmp > $$(@:.o=.d) && rm -f $$(@:.o=.d).tmp
 
 # Thin archive preserves LTO bitcode without ld -r; link wraps APP_OBJECTS with --whole-archive.
 $(APP_OUT_BASE)/apps/$(1)/app_$(1).o: $$(_A_OBJS_$(1))
