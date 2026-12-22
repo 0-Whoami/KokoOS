@@ -13,13 +13,13 @@
     <rect x="40" y="58" width="400" height="96" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
     <text x="64" y="86" font-size="18" font-weight="700" fill="#1e3a8a">Applications</text>
     <text x="64" y="112" font-size="14" fill="#1e293b">C, C++23, or assembly entry points</text>
-    <text x="64" y="136" font-size="14" fill="#1e293b">Use usr/include and kernel/include APIs</text>
+    <text x="64" y="136" font-size="14" fill="#1e293b">Use os/include and kernel/include APIs</text>
 
     <rect x="40" y="178" width="400" height="120" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
     <text x="64" y="206" font-size="18" font-weight="700" fill="#115e59">OS layer</text>
     <text x="64" y="232" font-size="14" fill="#1e293b">init and linker-section discovery</text>
     <text x="64" y="256" font-size="14" fill="#1e293b">Filesystem, drivers, and freestanding libc</text>
-    <text x="64" y="280" font-size="14" fill="#1e293b">Public interfaces in usr/include</text>
+    <text x="64" y="280" font-size="14" fill="#1e293b">Public interfaces in os/include</text>
 
     <rect x="40" y="322" width="400" height="74" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
     <text x="64" y="350" font-size="18" font-weight="700" fill="#4c1d95">Kernel</text>

@@ -15,7 +15,7 @@
     <text x="240" y="108" text-anchor="middle" font-size="14" fill="#1e293b">The entry declares one thread with an exact stack</text>
 
     <rect x="36" y="146" width="122" height="92" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
-    <text x="97" y="174" text-anchor="middle" font-size="15" font-weight="700" fill="#4c1d95">.bss.app_tcbs</text>
+    <text x="97" y="174" text-anchor="middle" font-size="14" font-weight="700" fill="#4c1d95">.bss.tcbs.p* / .1*</text>
     <text x="97" y="200" text-anchor="middle" font-size="13" fill="#1e293b">Static task</text>
     <text x="97" y="222" text-anchor="middle" font-size="13" fill="#1e293b">control block</text>
 

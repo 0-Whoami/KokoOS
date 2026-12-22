@@ -8,10 +8,10 @@ The root `Makefile` includes modular build fragments under `mk/`, drives per-com
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `mk/select.mk`    | Validate `TARGET`, `BUILD`, `KERNEL_MODULES`, `OS_SERVICES`, `DRIVERS`, `FILESYSTEMS`, `LIBS`, `APPS` and resolve source lists          |
 | `mk/config.mk`    | Compute `CONFIG_KEYS` signature and emit `build/<target>/<toolchain>/<build>/config_include/config.h`                                   |
-| `mk/toolchain.mk` | Configure GCC/Clang tools (`CC`, `CXX`, `AS`, `LD`, `AR`), warnings (`-Werror=nonnull`), `-fstack-usage` (GCC), and optional `-flto`    |
-| `mk/rules.mk`     | Compile kernel, per-module isolated objects, relocatable `app_<name>.o`, and link `os` / `os.elf` / `os.bin`                            |
-| `mk/sdk.mk`       | Package relocatable SDK archive (`.tar.gz` + `.sha256`) and verify standalone builds (`check-sdk`, `check-reproducible`)                |
-| `mk/check.mk`     | Verification targets (`check-config`, `check-apps`, `check-map`, `check-elf`, `check-boundaries`, `test`, `test-bench`, `qemu`, `size`) |
+| `mk/toolchain.mk` | Configure GCC/Clang tools (`CC`, `CXX`, `AS`, `LD`, `AR`), `-fuse-ld=lld` + `-Wl,--icf=all` (when `ld.lld` is present), `-Werror=nonnull`, `-fno-ident`, `-fstack-usage` (GCC), and release `-flto` |
+| `mk/rules.mk`     | Compile kernel, per-module isolated objects, `-fno-lto` `string.c` in `liblibc.a`, thin-archive `app_<name>.o` (`--whole-archive`), and link `os` / `os.elf` / `os.bin` |
+| `mk/sdk.mk`       | Export Source SDK (`SDK_DIR ?= ~/.cache/os-sdk`, `os-sdk.mk`) with cached objects and verify byte-identical ELFs (`check-sdk`, `check-reproducible`) |
+| `mk/check.mk`     | Verification targets (`check-config`, `check-apps`, `check-map`, `check-elf`, `check-boundaries`, `test`, `test-qemu`, `test-bench`, `qemu`, `size`) |
 | `mk/extra.mk`     | Introspection (`components-list`, `apps-list`), `apps-fetch`, `docs`, `check-docs`, `bench-readme`, `clean`                             |
 
 ## Targets and Selection Variables
@@ -27,10 +27,11 @@ The root `Makefile` includes modular build fragments under `mk/`, drives per-com
 | `DRIVERS`           | empty   | `tty`                                                                           |
 | `FILESYSTEMS`       | empty   | `devfs`                                                                         |
 | `LIBS`              | empty   | `libc`, `posix`                                                                 |
-| `ENABLE_LTO`        | `0`     | Enables `-flto` across OS, kernel, and apps when `1` (`gcc-ar`/`gcc-nm` on GCC) |
+| `ENABLE_LTO`        | `1` (release) / `0` (debug) | Enables `-flto=auto` (GCC) or `-flto` (Clang) across OS, kernel, and apps; `string.c` stays `-fno-lto` in `liblibc.a` |
+| `ENABLE_RUNTIME_CHECKS` | `1` (debug) / `0` (release) | Enables runtime `NULL`/bounds checks and disables `KERNEL_NONNULL` when `1` |
 | `EXAMPLE_TESTS`     | `0`     | `1` builds integrated C/C++ SDK test suite in `apps/example`                    |
 | `EXAMPLE_BENCHMARK` | `0`     | `1` builds RTOS cycle/size benchmark workload in `apps/example`                 |
-| `SDK_VERSION`       | `dev`   | Version tag embedded into `kokoos-sdk-<version>-<target>.tar.gz`                |
+| `SDK_DIR`           | `~/.cache/os-sdk` | Destination directory for the Source SDK (`os-sdk.mk` + cached OS objects) |
 
 Prerequisites: `LIBS=posix` requires `KERNEL_MODULES` to include `sync`, `dyn_task`, `join`, and `task_errno` (enforced by both `mk/select.mk` and header `#error` checks).
 
@@ -40,6 +41,7 @@ Prerequisites: `LIBS=posix` requires `KERNEL_MODULES` to include `sync`, `dyn_ta
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `make firmware` (`make`, `make all`)       | Build kernel, selected components, apps, and target binary (`build/<target>/<toolchain>/<build>/`)                                                                                        |
 | `make test`                                | Python-free C/C++ test suite: `kernel test`, firmware SDK C/C++ tests, `test_printf`, and `posix_interpose_test`                                                                          |
+| `make test-qemu`                           | ARM QEMU regression suite (`B1`–`B4`, `M1_COPY200`, `M2_IDLE_MSP`) across debug `HAS_FPU=0`, release `HAS_FPU=0`, and release `HAS_FPU=1`                                                 |
 | `make test-bench`                          | Run Python benchmark unit tests (`tools/test_example_benchmark.py`)                                                                                                          |
 | `make bench-readme`                        | Execute the RTOS QEMU benchmark (requires `qemu-system-arm`, `arm-none-eabi-*`, `make`, `west`, `FREERTOS_KERNEL_PATH`, `ZEPHYR_BASE`) and update `README.md`; pass `BENCH_REPORT=<path>` to reuse a saved report |
 | `make -C tests/compile-fail check-strict`  | Run negative-compile safety verification (`COUNTER_BITS`, `NULL` identifiers, duplicate anchors, sleep overflow, boundary isolation)                                                      |
@@ -72,10 +74,17 @@ Prerequisites: `LIBS=posix` requires `KERNEL_MODULES` to include `sync`, `dyn_ta
 | `ENABLE_PRINTF_64`    | `1`                      | `0`                      | Enable `%lld`/`%llu`/`%llx` in minimal stdio                          |
 | `ENABLE_PRINTF_HEX`   | `1`                      | `1`                      | Enable `%x`, `%X`, `%p` in minimal stdio                              |
 | `ENABLE_PRINTF_WIDTH` | `1`                      | `1`                      | Enable width and `'0'` zero-padding in minimal stdio                  |
-| `HAS_FPU`, `HAS_MPU`  | `0`, `0`                 | `1`, `0`                 | Cortex-M4 FPU lazy stacking and MPU stack guard selection             |
+| `HAS_FPU`, `HAS_MPU`  | `0`, `0`                 | `0`, `0`                 | Cortex-M4 FPU lazy stacking (`-mfloat-abi=soft` when `0`) and MPU stack guard |
 | `KERNEL_IRQ_PRIO`     | `0x80`                   | `0x80`                   | ARM `BASEPRI` interrupt mask threshold                                |
+| `ENABLE_PI`           | `0`                      | `0`                      | Enable lazy 1-hop mutex priority inheritance (requires `ENABLE_SYNC=1`) |
+| `ENABLE_RR`           | `0`                      | `0`                      | Enable time-sliced round-robin scheduling (requires `ENABLE_TIMERS=1`) |
+| `ENABLE_TIMERS`       | `1` (or `0` w/o `timers`) | `1` (or `0` w/o `timers`) | Enable tickless deadline queue and board timer driver                 |
+| `ENABLE_CONDVAR`      | `ENABLE_SYNC`            | `ENABLE_SYNC`            | Enable `cond_t` wait/signal/broadcast APIs                            |
+| `ENABLE_EVENT`        | `1`                      | `1`                      | Enable kernel blocking `event_t` (`kernel/src/event.c`)               |
+| `ENABLE_TASK_EXIT`    | derived                  | derived                  | Enabled when `join`, `app_spawn`, or `dyn_task` is active             |
+| `UNIQUE_PRIORITIES`   | derived                  | derived                  | `1` (Profile S: `.bss.tcbs.pNN`, `prio_slot_NN`) when PI/RR/spawn/dyn are `0` |
 
-Targets automatically derived: `TARGET_ARMV7EM`, `TARGET_HOST`, `BUILD_DEBUG`, `TASK_STACK_ALIGN`, `MUTEX_PRIORITY_INHERIT`, `ENABLE_CONDVAR`, `ENABLE_SYNC`, `ENABLE_DYN_TASK`, `ENABLE_TASK_JOIN`, `ENABLE_TASK_ERRNO`, `ENABLE_STACK_GUARD`, `ENABLE_HOOKS`, `ENABLE_APP_SPAWN`, `ENABLE_DEVFS`, `ENABLE_LIBC`, `ENABLE_POSIX`.
+Additional derived keys: `TARGET_ARMV7EM`, `TARGET_HOST`, `BUILD_DEBUG`, `ENABLE_RUNTIME_CHECKS`, `TASK_STACK_ALIGN`, `ENABLE_SYNC`, `ENABLE_DYN_TASK`, `ENABLE_TASK_JOIN`, `ENABLE_TASK_ERRNO`, `ENABLE_STACK_GUARD`, `ENABLE_HOOKS`, `ENABLE_APP_SPAWN`, `ENABLE_DEVFS`, `ENABLE_LIBC`, `ENABLE_POSIX`. Declarative `app.mk` manifests additionally declare `APP_REQUIRES`, `APP_HW` (validated against `BOARD_HW`), `APP_FEATURES` (OR-merged booleans), and `APP_MIN_KEYS` (MAX-merged numeric keys via `awk`).
 
 **Previous:** [Architecture and boot flow](../design/Architecture.md) |
 **Next:** [Application development](../guide/App-Development.md)

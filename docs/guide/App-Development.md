@@ -66,7 +66,7 @@ The header defines (`os/include/os/app.h`):
 
 `ENTRY_DEFINE_EX()` creates three objects:
 
-1. `_app_tcb_<ident>` in `.bss.tcbs.1`;
+1. `_app_tcb_<ident>` in `.bss.tcbs.pNN` (Profile S, `UNIQUE_PRIORITIES == 1`, sorted by name with `prio_slot_NN` in `.discard.prio` rejecting duplicate priorities) or `.bss.tcbs.1` (Profile G);
 2. `_app_stk_<ident>` in `.bss.app_stacks`;
 3. `app_<ident>` in `.apps` (external anchor enforcing link-time uniqueness across TUs).
 
@@ -246,19 +246,17 @@ from `<kernel/status.h>`.
 
 ## Build modes
 
-Apps use their own `module.mk` (`apps/<name>/module.mk`) to add sources (`APP_SRCS`)
-and per-app flags so firmware builds compile them into an app archive linked
-into KokoOS without `--whole-archive` or symbol rewriting.
+Apps use a declarative `app.mk` (`apps/<name>/app.mk`) declaring `APP_NAME`, `APP_SRCS`, `APP_REQUIRES`, `APP_HW` (validated against `BOARD_HW`), `APP_FEATURES` (OR-merged booleans), `APP_MIN_KEYS` (MAX-merged numeric keys via `awk`), and per-app flags with strict `-I` isolation. App objects are archived with `ar rcsT` and wrapped in `--whole-archive` at link time to preserve LTO bitcode and section descriptors.
 
 Use:
 
 ```sh
-make run APPS=example \
-  KERNEL_MODULES="sync dyn_task join" \
-  OS_SERVICES="hooks app_spawn" \
-  DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+make run APPS=example
 make test
+make test-qemu
 ```
+
+For standalone external builds via the Source SDK (`SDK_DIR ?= ~/.cache/os-sdk`), run `make sdk` and build with `os-sdk.mk` (`make check-sdk` verifies byte-identical ELFs).
 
 ## C++ wrappers
 

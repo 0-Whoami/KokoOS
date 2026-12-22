@@ -1,5 +1,5 @@
 # Negative-compile verification harness for KokoOS safety invariants.
-# Note: APP/INIT/sleep_us compile-fail cases require Phase 6A compiler.h / &(fn) enforcement.
+# Strict cases (NULL identifiers, duplicate anchors, sleep overflow) run via 'make check-strict'.
 
 ROOT        := $(abspath ../..)
 CC          ?= gcc

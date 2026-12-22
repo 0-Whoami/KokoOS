@@ -27,8 +27,8 @@ Porting KokoOS means implementing [`kernel/include/kernel/arch.h`](../../kernel/
 
 ## ARMv7E-M & MPS2-AN386 Backend
 
-- **PendSV Fast Path ([`kernel/arch/arm/armv7em/src/context.S`](../../kernel/arch/arm/armv7em/src/context.S)):** Loads consolidated `sched_ctx` (`{ current, pending }`) with one literal-pool load, skips MPU overhead when `!(HAS_MPU || ENABLE_STACK_GUARD)`, preserves optional lazy-stacked `s16-s31` via `EXC_RETURN` bit `4` (`HAS_FPU=1`), and restores `BASEPRI` followed by `isb`.
-- **HAL ([`kernel/arch/arm/armv7em/src/arch.c`](../../kernel/arch/arm/armv7em/src/arch.c)):** Configures PendSV priority, FPU `CPACR`/`FPCCR`, optional MPU 32-byte stack guard region, and atomic `PRIMASK`/`BASEPRI`/`WFI` idle wait.
+- **PendSV Fast Path ([`kernel/arch/arm/armv7em/src/context.S`](../../kernel/arch/arm/armv7em/src/context.S)):** Loads consolidated `sched_ctx` (`{ current, pending }`) with one literal-pool load, narrows `BASEPRI` masking strictly to the `sched_ctx` swap, drops the trailing `isb` (keeping `isb` in `arch_irq_unlock()`), uses Thread-mode MSP idle (`EXC_RETURN = 0xFFFFFFF9`, `MSP = _estack` reset across idle↔task transitions), skips MPU overhead when `!(HAS_MPU || ENABLE_STACK_GUARD)`, and skips `lr`/FPU stacking when `HAS_FPU == 0`.
+- **HAL ([`kernel/arch/arm/armv7em/src/arch.c`](../../kernel/arch/arm/armv7em/src/arch.c)):** Configures PendSV priority, FPU `CPACR`/`FPCCR`, optional MPU 32-byte stack guard region, and atomic `PRIMASK` `dsb; wfi; isb` inside `arch_idle_loop()` (never `wfi` inside `PendSV_Handler`).
 - **Board Startup & Timer ([`boards/armv7em_qemu/src/startup.c`](../../boards/armv7em_qemu/src/startup.c), [`boards/armv7em_qemu/src/timer.c`](../../boards/armv7em_qemu/src/timer.c)):** Under `COUNTER_BITS=32` (default), CMSDK Timer 1 runs continuously as a free-running 32-bit up-counter (`~0u - TIMER1_VALUE`), avoiding interrupt-driven `wrap_epoch` handling while Timer 2 (`DualTimer_Handler`, IRQ 10) fires single-shot `/1`, `/16`, or `/256` prescaled countdowns.
 
 ## Host Backend (`x86_64` & Portable Fallback)

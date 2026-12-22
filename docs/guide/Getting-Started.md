@@ -7,10 +7,10 @@ target (`TARGET=armv7em_qemu`).
 
 | Target | Required tools |
 |---|---|
-| Host | GNU Make, GCC (or Clang), `ld`, `ar`, `size` |
-| ARMv7E-M | GNU Make and `arm-none-eabi-gcc`, `ld`, `ar`, `objcopy`, `size` |
-| QEMU | `qemu-system-arm` for `make qemu` |
-| Documentation | Python 3 for `tools/check_docs.py` / `web/build.py`; Doxygen for `make docs` |
+| Host | GNU Make, GCC (or Clang + `ld.lld`), `ld`, `ar`, `size` |
+| ARMv7E-M | GNU Make and `arm-none-eabi-gcc`, `ld`, `ar`, `objcopy`, `size` (optional Clang + `ld.lld` for `-Oz` / `--icf=all`) |
+| QEMU | `qemu-system-arm` for `make qemu` and `make test-qemu` |
+| Documentation | Python 3 for `tools/check_docs.py` / `web/build.py`; Doxygen + Graphviz `dot` for `make docs` |
 
 The core kernel and firmware build requires only POSIX shell, GNU Make, and a C
 compiler (no Python).
@@ -39,13 +39,17 @@ make firmware
 make size
 ```
 
-Build and run the example application with its required components:
+Build and run the example application (dependencies resolve automatically from `apps/example/app.mk`):
 
 ```sh
-make run APPS=example \
-  KERNEL_MODULES="sync dyn_task join" \
-  OS_SERVICES="hooks app_spawn" \
-  DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+make run APPS=example
+```
+
+Export and validate the Source SDK (`SDK_DIR ?= ~/.cache/os-sdk`):
+
+```sh
+make sdk
+make check-sdk
 ```
 
 List available and selected components or apps:

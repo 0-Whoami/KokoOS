@@ -27,9 +27,10 @@ backend supplies context switching, interrupt locking, timing, and idle
 behavior.
 
 The repository supports a Linux host target for tests and development and an
-ARMv7E-M target for QEMU. Host targets use a fast SysV `x86_64` callee-save assembly
+ARMv7E-M target for QEMU (`make test-qemu` runs ARM regression checks under
+QEMU MPS2-AN386). Host targets use a fast SysV `x86_64` callee-save assembly
 context switch (with `ucontext_t` portable fallback); ARM uses Cortex-M exception
-frames and `PendSV`.
+frames, Thread-mode MSP idle, and `PendSV`.
 
 ## Quick start
 
@@ -107,6 +108,15 @@ without re-running the benchmark. The
 [RTOS benchmark workflow](./.github/workflows/performance.yml) is kept for
 manual `workflow_dispatch` runs only and does not run automatically on push or
 pull requests.
+
+The current merged `opt-v4` ARM Cortex-M4 (`armv7em_qemu`, MPS2-AN386, `HAS_FPU=0`, `ENABLE_LTO=1`, `ENABLE_TIMERS=0`, `ENABLE_CONDVAR=0`, `ENABLE_EVENT=0`) benchmark build measures:
+
+| Toolchain | ELF text+rodata (B) | .data (B) | .bss (B) | OS-only SRAM* (B) | QEMU `-icount` Queue med / p95 (ticks) | QEMU `-icount` Mutex med / p95 (ticks) |
+|---|---:|---:|---:|---:|---:|---:|
+| ARM GCC 10.3.1 (`-Os -flto`) | 3,212 | 0 | 4,424 | 72 | 7 / 8 | 1 / 1 |
+| Clang 14 + `ld.lld` (`-Oz -flto --icf=all`) | 3,248 | 0 | 4,420 | 68 | 7 / 7 | 1 / 1 |
+
+*\*`.bss` minus fixed 4,352 B (`2 × 2048 B` task stacks + `256 B` `samples[64]`); remaining 68–72 B includes app-owned `request_channel` (16 B), `response_channel` (16 B), `benchmark_mutex` (2 B), and `tick_cycles` (4 B). Both ELFs emit `0` `dmb` instructions. QEMU `-icount shift=0,align=off` reports deterministic emulator instruction-count ticks, not physical Cortex-M4 DWT `CYCCNT` silicon cycles or power measurements. Do not compare `-icount` ticks directly with the non-icount cross-RTOS table below.*
 
 <!-- RTOS_BENCHMARK_RESULTS_START -->
 ### Latest RTOS comparison — QEMU MPS2-AN386

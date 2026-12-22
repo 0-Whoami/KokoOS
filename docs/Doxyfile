@@ -48,6 +48,8 @@ PREDEFINED             = __attribute__(x)= \
                          _Static_assert(c,m)= \
                          static_assert(c,m)= \
                          OS_NONNULL(...)= \
+                         KERNEL_NONNULL(...)= \
+                         SPSC_MAYBE_UNUSED= \
                          OS_WARN_UNUSED= \
                          OS_LIKELY(x)=x \
                          OS_UNLIKELY(x)=x \
@@ -72,13 +74,19 @@ PREDEFINED             = __attribute__(x)= \
                          KERNEL_IRQ_PRIO=0x80 \
                          TASK_STACK_ALIGN=8u \
                          ENABLE_SYNC=1 \
+                         ENABLE_PI=1 \
+                         ENABLE_RR=1 \
+                         ENABLE_TIMERS=1 \
+                         ENABLE_EVENT=1 \
+                         ENABLE_TASK_EXIT=1 \
+                         UNIQUE_PRIORITIES=0 \
+                         ARCH_SMP=0 \
                          ENABLE_CONDVAR=1 \
                          ENABLE_DYN_TASK=1 \
                          MAX_DYNAMIC_TASKS=4 \
                          ENABLE_TASK_JOIN=1 \
                          ENABLE_TASK_ERRNO=1 \
                          ENABLE_STACK_GUARD=1 \
-                         MUTEX_PRIORITY_INHERIT=1 \
                          ENABLE_HOOKS=1 \
                          ENABLE_APP_SPAWN=1 \
                          MAX_SPAWN_SLOTS=4 \
@@ -90,7 +98,7 @@ PREDEFINED             = __attribute__(x)= \
                          ENABLE_PRINTF_HEX=1 \
                          ENABLE_PRINTF_WIDTH=1 \
                          PRINTF_BUF_SIZE=256 \
-                         HAS_FPU=1 \
+                         HAS_FPU=0 \
                          HAS_MPU=1
 
 SOURCE_BROWSER         = YES

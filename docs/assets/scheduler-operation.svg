@@ -28,10 +28,10 @@
 
     <polygon points="180,422 286,472 180,522 74,472" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
     <text x="180" y="466" text-anchor="middle" font-size="15" font-weight="700" fill="#9a3412">Current task keeps CPU?</text>
-    <text x="180" y="486" text-anchor="middle" font-size="13" fill="#9a3412">Priority and round-robin policy</text>
+    <text x="180" y="486" text-anchor="middle" font-size="13" fill="#9a3412">Priority (opt. ENABLE_RR)</text>
 
     <rect x="20" y="546" width="150" height="42" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
-    <text x="95" y="571" text-anchor="middle" font-size="14" font-weight="700" fill="#115e59">Switch to idle task</text>
+    <text x="95" y="571" text-anchor="middle" font-size="14" font-weight="700" fill="#115e59">Idle / MSP WFI</text>
 
     <rect x="190" y="546" width="150" height="42" rx="8" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
     <text x="265" y="564" text-anchor="middle" font-size="13" font-weight="700" fill="#115e59">Requeue current</text>

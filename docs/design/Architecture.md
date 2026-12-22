@@ -27,9 +27,9 @@ Key source files:
 - [`os/src/boot.c`](../../os/src/boot.c) (`os/src/os_priv.h`) initializes the scheduler, installs non-empty idle hooks, dispatches `.init.*`, starts autostart entries, and enters `sched_start()`.
 - [`os/src/apps.c`](../../os/src/apps.c) provides optional `app_find()`, `app_list()`, `app_spawn()`, and lifecycle hook dispatch when `OS_SERVICES` selects `hooks` or `app_spawn`.
 - [`lib/posix/include/`](../../lib/posix/README.md) supplies header-only `static inline` POSIX compatibility (`LIBS=posix`) via `-isystem` with zero ELF symbols.
-- [`fs/devfs/src/devfs.c`](../../fs/devfs/src/devfs.c) resolves `/dev/<name>` nodes and binds standard I/O descriptors `[0..2]` at compile time to `DEVICE_REF(tty0)`.
-- [`drivers/tty/src/tty.c`](../../drivers/tty/src/tty.c) ([`boards/host/src/tty_host.c`](../../boards/host/src/tty_host.c), [`boards/host/src/tty_host.h`](../../boards/host/src/tty_host.h)) provides `"tty0"`.
-- [`kernel/src/sched.c`](../../kernel/src/sched.c) owns ready queues, `waitq_t`, the tickless deadline list, and `sched_idle_task` in `.bss.tcbs.0`.
+- [`fs/devfs/src/devfs.c`](../../fs/devfs/src/devfs.c) resolves `/dev/<name>` nodes and binds `static const stdio_fds[0..2]` in `.rodata` to weak `DEVICE_REF(tty0)`.
+- [`drivers/tty/src/tty.c`](../../drivers/tty/src/tty.c) ([`boards/host/src/tty_host.c`](../../boards/host/src/tty_host.c), [`boards/host/src/tty_host.h`](../../boards/host/src/tty_host.h)) provides `"tty0"`, or direct-wired `io_write()` on ARM when `ENABLE_DEVFS == 0`.
+- [`kernel/src/sched.c`](../../kernel/src/sched.c) owns ready queues (Profile S/G), direct task handoff, `sched_cur_id`, `waitq_t`/`wait1_t`, optional deadline list (`ENABLE_TIMERS`), and host `sched_idle_task` in `.bss.tcbs.0`.
 - [`kernel/arch/host/src/arch.c`](../../kernel/arch/host/src/arch.c) and [`kernel/arch/host/src/context_x86_64.S`](../../kernel/arch/host/src/context_x86_64.S) implement host context switching, monotonic time, and fake-clock test hooks (`kernel/arch/host/include/arch_hooks.h`).
 - [`kernel/arch/arm/armv7em/`](../../kernel/arch/arm/armv7em/src/arch.c) supplies ARMv7E-M `PendSV` (`context.S`), `BASEPRI`, FPU/MPU, and atomic idle `WFI`.
 
@@ -45,7 +45,7 @@ Key source files:
 ### Target Entry
 
 - On host, `main()` in [`os/src/boot.c`](../../os/src/boot.c) calls `os_boot()`.
-- On ARMv7E-M, [`boards/armv7em_qemu/src/startup.c`](../../boards/armv7em_qemu/src/startup.c) defines `Reset_Handler()` and `isr_vector[]` (including IRQ 10 `DualTimer_Handler`), copies `.data`, zeroes `.bss`, calls `os_boot()`, and falls into `default_handler()` on unexpected return.
+- On ARMv7E-M, [`boards/armv7em_qemu/src/startup.c`](../../boards/armv7em_qemu/src/startup.c) defines `Reset_Handler()` and `isr_vector[]` (`64 B` without timers, `108 B` with IRQ 10 `DualTimer_Handler`), skips the `.data` copy loop when `_sdata == _edata`, zeroes `.bss`, calls `os_boot()`, and falls into `default_handler()` on unexpected return.
 
 ### `os_boot()` Sequence
 
@@ -67,9 +67,9 @@ Target-agnostic input sections in [`boards/common/sections_ro.ld`](../../boards/
 | `.apps` | `app_entry_t` descriptors | `APP_DEFINE*`, `ENTRY_DEFINE*`, `SERVICE_DEFINE*` | `os_boot()`, `app_*()` |
 | `.app_init`, `.app_exit`, `.app_event`, `.app_sleep`, `.app_wake` | Optional hook entries (`ENABLE_HOOKS`) | `APP_ON_*`, `ENTRY_ON_EXIT` | `os_boot()`, `os/src/apps.c` |
 | `.bss.app_stacks` | App stack buffers | `APP_DEFINE*`, `ENTRY_DEFINE*` | `os_boot()`, `app_spawn()` |
-| `.bss.tcbs.0`, `.bss.tcbs.1`, `.bss.tcbs.2` | Idle, static (`TASK_DEFINE`/`ENTRY_DEFINE`), dynamic (`dyn_tcbs[]`) TCBs | `sched.c`, `task.h`, `app.h`, `dyn_task.c` | `&__start_tcbs[id]` indexing |
+| `.bss.tcbs.0`, `.bss.tcbs.p*`, `.bss.tcbs.1*`, `.bss.tcbs.2*` | Host idle (empty on ARM MSP-idle), Profile S (`SORT_BY_NAME`), Profile G static, and dynamic (`dyn_tcbs[]`) TCBs | `sched.c`, `task.h`, `app.h`, `dyn_task.c` | `__tcb_base` indexing (`prio_slot_NN` in `.discard.prio`) |
 
-Linker `ASSERT`s verify idle TCB presence in `.bss.tcbs.0`, total task count <= 32, and uniform `sizeof(task_t)` stride; `boards/armv7em_qemu/link.ld` additionally asserts vector table placement at `ORIGIN(FLASH)`, 8-byte `_estack`, and >=1024 B MSP stack margin.
+Linker `ASSERT`s verify total task count `<= 32` and uniform `sizeof(task_t)` stride (allowing empty `.bss.tcbs.0` on ARM MSP-idle); `/DISCARD/` drops `.discard.prio` duplicate-priority anchors; `boards/armv7em_qemu/link.ld` additionally asserts vector table placement at `ORIGIN(FLASH)`, 8-byte `_estack`, and >=1024 B MSP stack margin. Both host and ARM wrap the shared sections into `.os_ro` and `.os_bss`.
 
 ## Memory Ownership
 
@@ -82,15 +82,15 @@ Linker `ASSERT`s verify idle TCB presence in `.bss.tcbs.0`, total task count <= 
 
 | Storage | Owner | Lifetime |
 |---|---|---|
-| `sched_idle_task` (`.bss.tcbs.0`) & `idle_stack` | `kernel/src/sched.c` | Entire runtime |
-| Static `task_t` (`.bss.tcbs.1`) & `_app_stk_*` | `TASK_DEFINE` / `ENTRY_DEFINE` | Entire image; slot reusable after exit/join |
-| `dyn_tcbs[]`, `default_stacks[][]` (`.bss.tcbs.2`) | `kernel/src/dyn_task.c` (`ENABLE_DYN_TASK`) | Zero-init `dyn_used_mask` pool |
+| `sched_idle_task` (`.bss.tcbs.0`) & `idle_stack` | `kernel/src/sched.c` (host only; ARM runs Thread-mode MSP idle) | Entire runtime |
+| Static `task_t` (`.bss.tcbs.p*` / `.bss.tcbs.1*`) & `_app_stk_*` | `TASK_DEFINE` / `ENTRY_DEFINE` | Entire image; slot reusable after exit/join |
+| `dyn_tcbs[]`, `default_stacks[][]` (`.bss.tcbs.2*`) | `kernel/src/dyn_task.c` (`ENABLE_DYN_TASK`) | Zero-init `dyn_used_mask` pool |
 | `spawn_slots[]` | `os/src/apps.c` (`MAX_SPAWN_SLOTS > 0`) | Reserved until spawned runner copies args |
-| `stdio_fds[0..2]` (`.data`) & `fd_table[3..]` (`.bss`) | `fs/devfs/src/devfs.c` (`ENABLE_DEVFS`) | Compile-time `tty0` stdio + open descriptors |
+| `stdio_fds[0..2]` (`.rodata`) & `fd_table[3..]` (`.bss`) | `fs/devfs/src/devfs.c` (`ENABLE_DEVFS`) | Compile-time `tty0` stdio + open descriptors |
 
 ## Runtime Execution
 
-`sched_start()` picks the highest-priority task from the 32-bit `sched_ready_mask` bitmap. By default KokoOS is tickless: `rearm_deadline_locked()` arms the earliest wrap-safe `tick_t` deadline (`sleep_head` or `RR_SLICE_US` slice) via `arch_deadline_set()` and disarms via `arch_deadline_disable()` when idle with no deadlines. Blocking primitives (`mutex_t`, `cond_t`, `event_t`, `MSG_CHANNEL_*`) sleep on 2-byte `waitq_t` queues so `idle_entry` enters atomic `WFI` without busy polling.
+`sched_start()` picks the highest-priority task from the 32-bit `sched_ready_mask` bitmap. When `ENABLE_TIMERS == 1`, KokoOS is tickless: `rearm_deadline_locked()` arms the earliest wrap-safe `tick_t` deadline (`sleep_head` or `RR_SLICE_US` slice when `ENABLE_RR == 1`) via `arch_deadline_set()` and disarms via `arch_deadline_disable()` when idle with no deadlines. Blocking primitives (`mutex_t`, `cond_t`, `event_t`, `MSG_CHANNEL_*`) sleep on 1-byte `waitq_t` / `wait1_t` queues so idle enters atomic `WFI` without busy polling. On `ARCH_SMP == 0`, IPC and wait queues use compiler fences instead of hardware `dmb` barriers.
 
 **Previous:** [Getting started](../guide/Getting-Started.md) |
 **Next:** [Build system and configuration](../reference/Build-and-Config.md)

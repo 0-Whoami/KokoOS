@@ -228,7 +228,7 @@ See `os/include/os/app.h` (`APP_ROLE_ONESHOT`).
 ## PendSV
 
 An ARM exception used to defer a task context switch until interrupt exit.
-See `kernel/include/arch.h` (`arch_switch_context`).
+See `kernel/include/kernel/arch.h` (`arch_switch_context`).
 
 ## POSIX
 
@@ -253,7 +253,7 @@ See `kernel/include/kernel/task.h` (`task_yield`).
 ## round-robin scheduling
 
 A policy that rotates equal-priority tasks after their time slice.
-See `kernel/include/kernel/config.h` (`SCHED_ROUND_ROBIN`).
+See `kernel/include/kernel/config.h` (`ENABLE_RR`, `RR_SLICE_US`).
 
 ## RTOS
 
@@ -267,8 +267,8 @@ See `kernel/include/kernel/task.h` (`sched_start`).
 
 ## SDK
 
-The allowlisted public headers (`kernel/include/`, `os/include/`, `drivers/tty/include/`, `lib/libc/include/`, `lib/posix/include/`), generated `config.h`, `kokoos-sdk.mk`, linker script, and static libraries packaged by `make sdk` and validated by `make check-sdk` and `tests/sdk-consumer/`.
-See `Makefile` (`make sdk`, `make components-list`).
+The Source SDK exported by `make sdk` (`SDK_DIR ?= ~/.cache/os-sdk`) containing public headers, `os-sdk.mk`, board/kernel/OS sources, and cached objects, validated for byte-identical ELFs by `make check-sdk` and `tests/sdk-consumer/`.
+See `mk/sdk.mk` (`make sdk`, `make check-sdk`).
 
 ## service
 
@@ -298,7 +298,7 @@ See `kernel/include/kernel/arch.h` (`arch_stack_init`).
 ## stack guard
 
 A check that detects when a task stack overwrites its protected boundary.
-See `kernel/include/arch.h` (`arch_stack_guard_check`).
+See `kernel/include/kernel/arch.h` (`arch_stack_guard_check`).
 
 ## stack pointer
 
@@ -342,8 +342,8 @@ See `kernel/include/kernel/task_layout.h` (`task_t`).
 
 ## tick
 
-One unit of KokoOS time at the configured `TICK_HZ` rate.
-See `kernel/include/kernel/config.h` (`TICK_HZ`).
+One unit of KokoOS time at the configured `COUNTER_HZ` rate.
+See `kernel/include/kernel/config.h` (`COUNTER_HZ`).
 
 ## typed channel
 
@@ -363,7 +363,7 @@ See `kernel/arch/host/src/arch.c`.
 ## wait queue
 
 A FIFO list of tasks blocked until a synchronization event wakes them.
-See `kernel/include/kernel/waitq.h` (`waitq_wait`).
+See `kernel/include/kernel/waitq.h` (`waitq_wait_locked`, `wait1_wait_locked`).
 
 ## zero-heap
 

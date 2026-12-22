@@ -21,8 +21,8 @@ The `os/` layer bridges the standalone kernel with board drivers, filesystems, a
 - `os/include/os/device.h` — `device_t`, `file_ops_t`, `DEVICE_DEFINE*`, `DEVICE_DECLARE`, `DEVICE_REF`.
 - `os/include/os/io.h`, `os/include/os/ioctl.h` — Native descriptor I/O (`io_open`, `io_read`, `io_write`, `io_close`, `io_ioctl`) and ioctl encoding macros.
 - `os/include/os/event.h` — Kernel blocking `event_t` re-export plus lock-free atomic `event_flags_t`.
-- `os/include/os/ipc.h` — Blocking SPSC `MSG_CHANNEL_DEFINE` backed by 2-byte `rx_wq` / `tx_wq` `waitq_t` queues with lost-wakeup recheck.
-- `os/include/os/spsc.h` — Lock-free power-of-two `SPSC_DEFINE` and byte ring `spsc_ring_t`.
+- `os/include/os/ipc.h` — Blocking SPSC `MSG_CHANNEL_DEFINE` (C23/C++20 typed `static inline` generators, zero GNU `({ ... })`) backed by 1-byte `rx_wq` / `tx_wq` `wait1_t` slots, `always_inline` `wait1_empty()`, UP compiler fences (`ARCH_SMP == 0`), and lost-wakeup recheck.
+- `os/include/os/spsc.h` — Lock-free power-of-two `SPSC_DEFINE_EX` / `SPSC_DEFINE` (typed `static inline` generators, `uint8_t` index tier for `cap <= 128`, freestanding `__builtin_memcpy`) and byte ring `spsc_ring_t`.
 
 ## `CONFIG_KEYS`
 

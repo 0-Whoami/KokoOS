@@ -131,3 +131,27 @@ Retiring `kernel/include/kernel/internal/`, moving `sched.h`/`arch.h`/`debug.h` 
   - `make check-sdk` (host) & `make check-sdk TARGET=armv7em_qemu LIBS=libc`: Passed.
   - `make -C tests/compile-fail check-strict`: Passed (`6` `XFAIL_OK`).
   - No-Python `PATH` run (`make firmware BUILD=release`, `make sdk KERNEL_MODULES=sync LIBS=libc`, `make check-sdk KERNEL_MODULES=sync LIBS=libc`, `make test BUILD=release`): Passed.
+
+---
+
+## Optimization Pass (`opt-v4`, Merged ARM Cortex-M4 Results)
+
+Measured on `TARGET=armv7em_qemu BUILD=release APPS=example EXAMPLE_BENCHMARK=1 ENABLE_TIMERS=0 ENABLE_CONDVAR=0 ENABLE_EVENT=0` (`Profile S`, `UNIQUE_PRIORITIES=1`, `ENABLE_PI=0`, `ENABLE_RR=0`, `ENABLE_DEVFS=0`, `HAS_FPU=0`, `ENABLE_LTO=1`, `ARCH_SMP=0`), with QEMU MPS2-AN386 `-icount shift=0,align=off`:
+
+| Stage / Build | Toolchain | `.text`+`.rodata` (B) | `.data` (B) | `.bss` (B) | OS-Only SRAM* (B) | Queue `-icount` med / p95 (ticks) | Mutex `-icount` med / p95 (ticks) | `dmb` count |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- | ---: |
+| Baseline (`e5cf9ab`) | ARM GCC 10.3.1 (`-Os`) | 5,172 | 24 | 5,204 | 876 | — | — | — |
+| Post-`M0` (B1–B4) | ARM GCC 10.3.1 (`-Os`) | 5,216 | 24 | 5,204 | 876 | 14 / 14 | 2 / 3 | — |
+| Post-`M1` (`-flto`, `const stdio_fds`) | ARM GCC 10.3.1 (`-Os -flto`) | 4,468 | 0 | 5,100 | 748 | 13 / 13 | 2 / 3 | — |
+| Post-`M2` (`Profile S`, MSP idle, direct console) | ARM GCC 10.3.1 (`-Os -flto`) | 2,980 | 0 | 4,420 | 68 | 8 / 9 | 2 / 2 | — |
+| Post-`M4` (typed `static inline` IPC) | ARM GCC 10.3.1 (`-Os -flto`) | 2,984 | 0 | 4,420 | 68 | 8 / 9 | 2 / 2 | — |
+| **Merged `opt-v4` (`7ba7495`, `kernel@1b91cba`)** | **ARM GCC 10.3.1 (`-Os -flto`)** | **3,212** | **0** | **4,424** | **72** | **7 / 8** | **1 / 1** | **0** |
+| **Merged `opt-v4` (`7ba7495`, `kernel@1b91cba`)** | **Clang 14 + `ld.lld` (`-Oz -flto --icf=all`)** | **3,248** | **0** | **4,420** | **68** | **7 / 7** | **1 / 1** | **0** |
+
+*\*`.bss` minus fixed `4,352 B` (`2 × 2,048 B` task stacks + `256 B` `samples[64]`); remaining `68–72 B` includes app-owned `request_channel` (`16 B`), `response_channel` (`16 B`), `benchmark_mutex` (`2 B`), and `tick_cycles` (`4 B`).*
+
+Key merged `opt-v4` findings:
+- **Zero `push`/`stmdb` on uncontended mutex fast paths:** `__attribute__((noinline))` on `mutex_lock_slow()` / `mutex_unlock_slow()` keeps `mutex_lock_fast()` (`44 B`, `LDREXB`/`STREXB`) and `mutex_unlock_fast()` (`48 B`, `LDREXH`/`STREXH`) frame-free with tail-branch fallback.
+- **Zero `bl wait1_empty` calls:** `static inline __attribute__((always_inline))` on `wait1_empty()` eliminates 4 outlined calls on the queue hot path (`8 / 8` → `7 / 8` GCC `-icount` ticks; `+12 B` text).
+- **Direct handoff symbol cost:** `sched_direct_handoff_locked()` accounts for `100 B` of the `+228 B` delta vs pre-`M3` `opt-v4` (`2,984 B`), while `M3.1` fast-path mutex helpers account for `92 B` (+ `sched_cur_id` padded to `4 B` `.bss`).
+- **Timing caveat:** QEMU `-icount shift=0,align=off` measures deterministic emulator instruction-count ticks with zero host jitter; physical Cortex-M4 silicon DWT `CYCCNT` validation remains pending until target hardware is available.
