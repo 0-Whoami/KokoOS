@@ -1,6 +1,6 @@
 # Component selection, declarative app.mk resolution, validation, and source collection.
 
-VALID_TARGETS := host armv7em_qemu
+VALID_TARGETS := host armv7em_qemu armv6m_qemu
 VALID_BUILDS  := debug release
 
 ifeq ($(filter $(TARGET),$(VALID_TARGETS)),)

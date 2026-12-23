@@ -15,3 +15,8 @@ Board manifests, hardware definitions, linker scripts, and target startup/timer 
 - `boards/armv7em_qemu/link.ld` — Flash/RAM memory map (`.os_ro`, `.os_bss`, `/DISCARD/` `.discard.prio`) plus ARM-only `ASSERT`s (vector table at `ORIGIN(FLASH)`, 8-byte `_estack`, >=1024 B MSP margin).
 - `boards/armv7em_qemu/src/startup.c` — Trimmed vector table (`isr_vector[]`: `64 B` w/o timers, `108 B` w/ timers), `Reset_Handler()` (skips `.data` copy when `_sdata == _edata`), and fault handlers.
 - `boards/armv7em_qemu/src/timer.c` — 32-bit free-running CMSDK Dual-Timer 1 (`TIMER1`) monotonic counter + one-shot `TIMER2` (`DualTimer_Handler`) deadline backend.
+- `boards/armv6m_qemu/board.mk` — ARMv6-M (Cortex-M0/M0+) QEMU MPS2-AN386 target flags (`ARM_CPU ?= cortex-m0`, valid: `cortex-m0`, `cortex-m0plus`; `HAS_FPU := 0`, `HAS_MPU ?= 0`), defaults, and `BOARD_KEYS`.
+- `boards/armv6m_qemu/include/board/tty.h` — MPS2 UART0 register addresses and clock constants for `armv6m_qemu`.
+- `boards/armv6m_qemu/link.ld` — Flash/RAM memory map reusing `boards/common/sections_{ro,bss}.ld` with ARM alignment/stack `ASSERT`s.
+- `boards/armv6m_qemu/src/startup.c` — ARMv6-M vector table (slot 4 reserved, no `MemManage`/`BusFault`/`UsageFault`/`DebugMon`), `Reset_Handler()`, and default fault handlers.
+- `boards/armv6m_qemu/src/timer.c` — CMSDK Dual-Timer 1/2 backend for ARMv6-M using `NVIC_ISPR0` instead of `NVIC_STIR`.

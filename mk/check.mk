@@ -98,6 +98,24 @@ test-qemu:
 	@python3 tools/check_elf.py build/armv7em_qemu/$(TOOLCHAIN)/release/os.elf
 	@log=build/armv7em_qemu/$(TOOLCHAIN)/release/test_qemu_arm.log; $(QEMU_TEST_TIMEOUT) qemu-system-arm $(QEMU_TEST_FLAGS) -kernel build/armv7em_qemu/$(TOOLCHAIN)/release/os.elf </dev/null > "$$log" 2>&1 || { cat "$$log"; exit 1; }; cat "$$log"; $(QEMU_TEST_CHECK)
 
+# QEMU restricts mps2-an386 to cortex-m4; run the strictly Thumb-1 ARMv6-M ELF there for CMSDK UART/DualTimer emulation.
+QEMU_M0_TEST_FLAGS  := -M mps2-an386 -cpu cortex-m4 -display none -monitor none -serial stdio -semihosting-config enable=on,target=native
+QEMU_M0_TEST_COMMON := TARGET=armv6m_qemu TOOLCHAIN=$(TOOLCHAIN) APPS=example EXAMPLE_QEMU_TESTS=1 \
+	KERNEL_MODULES="sync dyn_task join task_errno" DRIVERS="tty" FILESYSTEMS="devfs" LIBS="libc"
+
+test-qemu-m0:
+	@printf '  TEST-QEMU-M0 (BUILD=debug ARM_CPU=cortex-m0)\n'
+	@+$(MAKE) --no-print-directory firmware $(QEMU_M0_TEST_COMMON) BUILD=debug ARM_CPU=cortex-m0
+	@python3 tools/check_elf.py --expect-no-fpu build/armv6m_qemu/$(TOOLCHAIN)/debug/os.elf
+	@log=build/armv6m_qemu/$(TOOLCHAIN)/debug/test_qemu_m0.log; $(QEMU_TEST_TIMEOUT) qemu-system-arm $(QEMU_M0_TEST_FLAGS) -kernel build/armv6m_qemu/$(TOOLCHAIN)/debug/os.elf </dev/null > "$$log" 2>&1 || { cat "$$log"; exit 1; }; cat "$$log"; $(QEMU_TEST_CHECK)
+	@printf '  TEST-QEMU-M0 (BUILD=release ARM_CPU=cortex-m0)\n'
+	@+$(MAKE) --no-print-directory firmware $(QEMU_M0_TEST_COMMON) BUILD=release ARM_CPU=cortex-m0
+	@python3 tools/check_elf.py --expect-no-fpu build/armv6m_qemu/$(TOOLCHAIN)/release/os.elf
+	@log=build/armv6m_qemu/$(TOOLCHAIN)/release/test_qemu_m0.log; $(QEMU_TEST_TIMEOUT) qemu-system-arm $(QEMU_M0_TEST_FLAGS) -kernel build/armv6m_qemu/$(TOOLCHAIN)/release/os.elf </dev/null > "$$log" 2>&1 || { cat "$$log"; exit 1; }; cat "$$log"; $(QEMU_TEST_CHECK)
+	@printf '  TEST-QEMU-M0 (BUILD=release ARM_CPU=cortex-m0plus build check)\n'
+	@+$(MAKE) --no-print-directory firmware $(QEMU_M0_TEST_COMMON) BUILD=release ARM_CPU=cortex-m0plus
+	@python3 tools/check_elf.py --expect-no-fpu build/armv6m_qemu/$(TOOLCHAIN)/release/os.elf
+
 run: firmware
 ifneq ($(CPU_ARCH),host)
 	$(error "make run is only supported on host target")
@@ -108,7 +126,7 @@ QEMU_FLAGS := -M mps2-an386 -cpu cortex-m4 -nographic -semihosting-config enable
 
 ifeq ($(CPU_ARCH),host)
 qemu qemu-debug:
-	$(error "make $@ is only supported on ARM target (use TARGET=armv7em_qemu)")
+	$(error "make $@ is only supported on ARM target (use TARGET=armv7em_qemu or TARGET=armv6m_qemu)")
 else
 qemu: firmware
 	qemu-system-arm $(QEMU_FLAGS)

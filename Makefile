@@ -31,7 +31,7 @@ APP_OUT_BASE := $(OUT_DIR)
 .DEFAULT_GOAL := all
 .PHONY: all firmware components-build apps-build components-list apps-list apps-fetch \
 	sdk check-sdk check-config check-apps check-map check-reproducible check-docs \
-	check-boundaries test test-qemu run qemu qemu-debug size docs web clean rebuild FORCE
+	check-boundaries test test-qemu test-qemu-m0 run qemu qemu-debug size docs web clean rebuild FORCE
 
 include mk/select.mk
 include mk/config.mk
